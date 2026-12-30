@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"VersionName": "0.1.0",
+	"Version": 1,
+	"FriendlyName": "Unreal Graphics Tweaks",
+	"Description": "Switchable diffuse BRDF modes and tonemappers for Unreal Engine 5.8.",
+	"Category": "Rendering",
+	"CreatedBy": "HolyOtterX",
+	"CreatedByURL": "https://github.com/HolyOtterX/UnrealGraphicsTweaks",
+	"DocsURL": "https://github.com/HolyOtterX/UnrealGraphicsTweaks/tree/main/Docs",
+	"EngineVersion": "5.8.0",
+	"EnabledByDefault": true,
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "UnrealGraphicsTweaks",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

@@ -36,6 +36,15 @@ UnrealGraphicsTweaks/
 └── TestProject/                   # optional test .uproject
 ```
 
+`TestProject` references the root plugin through a local junction `TestProject/Plugins -> ../Plugins`
+(UE discovers a project's plugins only inside `<Project>/Plugins`). Create it after cloning:
+
+```powershell
+New-Item -ItemType Junction -Path "TestProject\Plugins" -Target "<repo>\Plugins"
+```
+
+The junction is gitignored.
+
 ## Language
 
 All documentation is written in English — the repository is public.

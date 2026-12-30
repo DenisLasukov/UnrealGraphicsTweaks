@@ -9,6 +9,11 @@
 #include "UnrealGraphicsTweaksTypes.h"
 #include "UnrealGraphicsTweaksSettings.h"
 
+#if WITH_EDITOR
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogUnrealGraphicsTweaks);
 
 namespace
@@ -83,6 +88,22 @@ namespace
 		Content = Content.Left(ValueStart) + NewValue + Content.Mid(LineEnd);
 		return true;
 	}
+
+#if WITH_EDITOR
+	// Shows an editor toast notification (bottom-right corner).
+	void UGTShowNotification(const FString& MainText, const FString& SubText)
+	{
+		FNotificationInfo Info(FText::FromString(MainText));
+		if (!SubText.IsEmpty())
+		{
+			Info.SubText = FText::FromString(SubText);
+		}
+		Info.ExpireDuration = 10.0f;
+		Info.bUseThrobber = false;
+		Info.bUseSuccessFailIcons = false;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+#endif
 
 	void UGTDump()
 	{
@@ -248,6 +269,31 @@ namespace UnrealGraphicsTweaks
 		{
 			UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("Shader config updated. Run \"RecompileShaders Changed\" in the console, then RESTART THE EDITOR for changes to take effect."));
 		}
+
+#if WITH_EDITOR
+		// Editor toast (bottom-right) so the user immediately sees what changed and what to do next.
+		if (bWriteFailed)
+		{
+			UGTShowNotification(
+				TEXT("UnrealGraphicsTweaks: could not write shader settings"),
+				TEXT("No write access to the engine shader files. See the Output Log for the manual recipe."));
+		}
+		else if (!bShadingModelsFound || !bTonemapFound)
+		{
+			UGTShowNotification(
+				TEXT("UnrealGraphicsTweaks: engine patch is missing"),
+				TEXT("The engine shaders lack the UnrealGraphicsTweaks config. Apply the engine patch first (Scripts\\Apply-EnginePatch.ps1)."));
+		}
+		else if (bWroteSomething)
+		{
+			const FString AgXDesc = (AgXEnabled != 0)
+				? FString::Printf(TEXT("AgX: %s"), *AgXPresetName(AgXPreset))
+				: FString(TEXT("AgX: off"));
+			UGTShowNotification(
+				FString::Printf(TEXT("UnrealGraphicsTweaks: settings updated (Diffuse: %s, %s)"), *DiffuseModeName(DiffuseMode), *AgXDesc),
+				TEXT("To apply: run \"RecompileShaders Changed\" in the console (~), or restart the editor."));
+		}
+#endif
 	}
 
 	void RegisterConsoleCommands()

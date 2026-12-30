@@ -52,6 +52,6 @@ Checking the actual format (`git rev-parse --object-format` does NOT exist):
 
 ## Links
 
-- Real case 2026-12-30: repo HolyOtterX/UnrealGraphicsTweaks was created with SHA-256;
+- Real case 2026-12-30: repo DenisLasukov/UnrealGraphicsTweaks was created with SHA-256;
   two pushes from a local SHA-1 repo failed, the third — from a SHA-256 repo — succeeded.
 - Commit `fcb29e7` in `origin/main`.

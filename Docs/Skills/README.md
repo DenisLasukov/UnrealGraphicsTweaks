@@ -31,3 +31,4 @@
 ## Указатель
 
 - [ecs-systems.md](ecs-systems.md) — как писать систему в `se::ecs` (2026-12-22).
+- [git-sha256-github.md](git-sha256-github.md) — SHA-256 vs SHA-1 при пуше на GitHub; stderr git в PowerShell (2026-12-30).

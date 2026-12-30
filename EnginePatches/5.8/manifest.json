@@ -1,0 +1,37 @@
+{
+	"engineVersion": "5.8.3",
+	"changelist": 58210709,
+	"versionFile": "Engine/Binaries/Win64/UnrealEditor.version",
+	"files": [
+		{
+			"path": "Engine/Shaders/Private/BRDF.ush",
+			"pristineSha256": "DCAB37441EC1D60414F26730EECED4334A318A74023F4A40EC4D02E197361893",
+			"patchedSha256": null
+		},
+		{
+			"path": "Engine/Shaders/Private/ShadingModels.ush",
+			"pristineSha256": "5799C07496ED764997B48E656B4EFEC35E18A5428CB5EF67ED73DC5A2B4FA7A3",
+			"patchedSha256": null
+		},
+		{
+			"path": "Engine/Shaders/Private/PostProcessCombineLUTs.usf",
+			"pristineSha256": "3A18C19033B7E924FE81283DF6775AD5D92FE98CC662071B20DD6A7DDECE40ED",
+			"patchedSha256": null
+		},
+		{
+			"path": "Engine/Shaders/Private/TonemapCommon.ush",
+			"pristineSha256": "6014EC0A4C5C38EA24869C408EF14A195200D277612F956D17C60312E82E930E",
+			"patchedSha256": null
+		},
+		{
+			"path": "Engine/Source/Runtime/Engine/Classes/Engine/Scene.h",
+			"pristineSha256": "CD40D1A65E8635C2A561CC45786F5B588E3F3A119680C075A21DD89764C2591C",
+			"patchedSha256": null
+		},
+		{
+			"path": "Engine/Source/Runtime/Renderer/Private/PostProcess/PostProcessCombineLUTs.cpp",
+			"pristineSha256": "6A8B3E34A47246FB648E02C5B334130076489CD7BC05339FF44A2E048A52566A",
+			"patchedSha256": null
+		}
+	]
+}

@@ -17,6 +17,9 @@ DerivedDataCache/
 # ===== Test project plugin junction (TestProject/Plugins -> ../Plugins, created locally) =====
 TestProject/Plugins/
 
+# ===== Engine patch local backups (created by Apply-EnginePatch.ps1) =====
+.backup/
+
 # ===== Other =====
 *.tmp
 *.bak

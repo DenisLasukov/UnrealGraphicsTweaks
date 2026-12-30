@@ -45,6 +45,32 @@ New-Item -ItemType Junction -Path "TestProject\Plugins" -Target "<repo>\Plugins"
 
 The junction is gitignored.
 
+## Engine patches
+
+The plugin requires engine modifications (see `adr/0001-engine-patch-strategy.md`).
+Patches live in `EnginePatches/<version>/` together with `manifest.json`
+(engine version + pristine SHA-256 hashes of the target files).
+
+Scripts (run from the repo root; `Apply` needs write access to the engine install):
+
+```powershell
+# Check state (pristine / patched / modified per file, per patch)
+.\Scripts\Verify-EnginePatch.ps1
+
+# Apply all patches to the engine install (pristine files are backed up first)
+.\Scripts\Apply-EnginePatch.ps1
+
+# Restore the engine to pristine state (discards experimental edits!)
+.\Scripts\Restore-EnginePatch.ps1
+
+# After editing engine files with patches applied, capture changes as a patch
+.\Scripts\Export-Patch.ps1 -Name 0001-my-feature
+```
+
+`Apply`/`Restore` keep pristine backups in `EnginePatches/<version>/.backup/` (gitignored).
+C++ changes require an engine rebuild after applying; shader changes recompile automatically.
+Pass `-EnginePath <path>` to target a non-default engine install.
+
 ## Language
 
 All documentation is written in English — the repository is public.

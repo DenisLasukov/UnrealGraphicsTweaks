@@ -129,9 +129,12 @@ namespace
 
 	void UGTDump()
 	{
-		const int32 DiffuseMode = CVarGraphicsTweaksDiffuseMode.GetValueOnAnyThread();
-		const int32 AgXEnabled = CVarGraphicsTweaksAgXEnabled.GetValueOnAnyThread();
-		const int32 AgXPreset = CVarGraphicsTweaksAgXPreset.GetValueOnAnyThread();
+		// Read the settings object (source of truth) rather than the CVars: the CVar mirror can
+		// lag behind when a higher-priority (Console) set blocks the Project Setting export.
+		const UUnrealGraphicsTweaksSettings* Settings = GetDefault<UUnrealGraphicsTweaksSettings>();
+		const int32 DiffuseMode = Settings ? static_cast<int32>(Settings->DiffuseMode) : 0;
+		const int32 AgXEnabled = (Settings && Settings->AgXEnabled) ? 1 : 0;
+		const int32 AgXPreset = Settings ? static_cast<int32>(Settings->AgXPreset) : 0;
 
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("=== UnrealGraphicsTweaks state ==="));
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.DiffuseMode = %d (%s)"), DiffuseMode, *DiffuseModeName(DiffuseMode));
@@ -159,9 +162,17 @@ namespace
 			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetDiffuseMode: value out of range 0..%d"), MaxValue);
 			return;
 		}
-		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(Value, ECVF_SetByProjectSetting);
+		// Update the settings object (source of truth) FIRST, then mirror the CVar. Because the
+		// settings already hold the new value when the CVar is set, the change callback's
+		// value-comparison guard sees settings==CVar and stays a no-op (no double apply).
+		UUnrealGraphicsTweaksSettings* Settings = GetMutableDefault<UUnrealGraphicsTweaksSettings>();
+		if (Settings)
+		{
+			Settings->DiffuseMode = static_cast<EGraphicsTweaksDiffuseMode>(Value);
+		}
+		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(Value, ECVF_SetByConsole);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.DiffuseMode = %d (%s)"), Value, *DiffuseModeName(Value));
-		UnrealGraphicsTweaks::ApplyToShaders();
+		UnrealGraphicsTweaks::ApplyToShaders(Settings);
 	}
 
 	void UGTSetAgXEnabled(const TArray<FString>& Args)
@@ -172,9 +183,14 @@ namespace
 			return;
 		}
 		const int32 Value = FCString::Atoi(*Args[0]) != 0 ? 1 : 0;
-		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Value, ECVF_SetByProjectSetting);
+		UUnrealGraphicsTweaksSettings* Settings = GetMutableDefault<UUnrealGraphicsTweaksSettings>();
+		if (Settings)
+		{
+			Settings->AgXEnabled = Value != 0;
+		}
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Value, ECVF_SetByConsole);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXEnabled = %d"), Value);
-		UnrealGraphicsTweaks::ApplyToShaders();
+		UnrealGraphicsTweaks::ApplyToShaders(Settings);
 	}
 
 	void UGTSetAgXPreset(const TArray<FString>& Args)
@@ -191,9 +207,58 @@ namespace
 			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetAgXPreset: value out of range 0..%d"), MaxValue);
 			return;
 		}
-		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(Value, ECVF_SetByProjectSetting);
+		UUnrealGraphicsTweaksSettings* Settings = GetMutableDefault<UUnrealGraphicsTweaksSettings>();
+		if (Settings)
+		{
+			Settings->AgXPreset = static_cast<EGraphicsTweaksAgXPreset>(Value);
+		}
+		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(Value, ECVF_SetByConsole);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXPreset = %d (%s)"), Value, *AgXPresetName(Value));
-		UnrealGraphicsTweaks::ApplyToShaders();
+		UnrealGraphicsTweaks::ApplyToShaders(Settings);
+	}
+
+	// --- r.GraphicsTweaks.* change callbacks -------------------------------------------------
+	// A raw console "r.GraphicsTweaks.<Prop> <value>" set (Console priority) is mirrored back
+	// into the settings object (the source of truth) and applied to the shaders, so the raw CVar
+	// becomes a first-class way to change the setting without breaking the Project Settings UI.
+	// Guarded by a value comparison: the console manager invokes the callback even when the value
+	// is unchanged, and the mirror-only sets from ExportValues / SyncCVarsFromSettings / the
+	// UGT.* commands (which already applied) must stay no-ops. The callback never sets another
+	// CVar (that could loop) and always runs on the game thread, so file I/O + the toast are safe.
+	void UGTOnDiffuseModeChanged(IConsoleVariable* CVar)
+	{
+		const int32 NewValue = CVar->GetInt();
+		UUnrealGraphicsTweaksSettings* Settings = GetMutableDefault<UUnrealGraphicsTweaksSettings>();
+		if (!Settings || static_cast<int32>(Settings->DiffuseMode) == NewValue)
+		{
+			return;
+		}
+		Settings->DiffuseMode = static_cast<EGraphicsTweaksDiffuseMode>(NewValue);
+		UnrealGraphicsTweaks::ApplyToShaders(Settings);
+	}
+
+	void UGTOnAgXEnabledChanged(IConsoleVariable* CVar)
+	{
+		const int32 NewValue = CVar->GetInt() != 0 ? 1 : 0;
+		UUnrealGraphicsTweaksSettings* Settings = GetMutableDefault<UUnrealGraphicsTweaksSettings>();
+		if (!Settings || (Settings->AgXEnabled ? 1 : 0) == NewValue)
+		{
+			return;
+		}
+		Settings->AgXEnabled = NewValue != 0;
+		UnrealGraphicsTweaks::ApplyToShaders(Settings);
+	}
+
+	void UGTOnAgXPresetChanged(IConsoleVariable* CVar)
+	{
+		const int32 NewValue = CVar->GetInt();
+		UUnrealGraphicsTweaksSettings* Settings = GetMutableDefault<UUnrealGraphicsTweaksSettings>();
+		if (!Settings || static_cast<int32>(Settings->AgXPreset) == NewValue)
+		{
+			return;
+		}
+		Settings->AgXPreset = static_cast<EGraphicsTweaksAgXPreset>(NewValue);
+		UnrealGraphicsTweaks::ApplyToShaders(Settings);
 	}
 }
 
@@ -206,22 +271,28 @@ namespace UnrealGraphicsTweaks
 		{
 			return;
 		}
-		// Use ECVF_SetByProjectSetting (same priority the settings UI exports with) so these
-		// never override-block each other. A Set() with a WEAKER SetBy than the current one is
-		// ignored by the console manager (NewSetBy >= CurrentSetBy required), so mixing priorities
-		// here would make later settings edits silently stop propagating.
+		// The CVars are now only a mirror / raw-console entry point: ApplyToShaders reads the
+		// settings object, so the CVar SetBy priority no longer gates writes. Seed the mirror from
+		// the persisted settings at startup (this runs before the change callbacks are registered,
+		// so no callback fires here).
 		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(static_cast<int32>(Settings->DiffuseMode), ECVF_SetByProjectSetting);
 		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Settings->AgXEnabled ? 1 : 0, ECVF_SetByProjectSetting);
 		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(static_cast<int32>(Settings->AgXPreset), ECVF_SetByProjectSetting);
 	}
 
-	void ApplyToShaders()
+	void ApplyToShaders(const UUnrealGraphicsTweaksSettings* InSettings)
 	{
-		const int32 DiffuseMode = CVarGraphicsTweaksDiffuseMode.GetValueOnAnyThread();
-		const int32 AgXEnabled = CVarGraphicsTweaksAgXEnabled.GetValueOnAnyThread();
-		const int32 AgXPreset = CVarGraphicsTweaksAgXPreset.GetValueOnAnyThread();
+		// The settings object is the source of truth, NOT the CVars. A raw console
+		// "r.GraphicsTweaks.* <value>" set raises the CVar SetBy priority to Console, after which
+		// the settings UI's Project Setting exports are silently ignored at the CVar level
+		// (NewSetBy >= CurrentSetBy required). Reading the settings object here means a write
+		// always reflects the latest selection no matter who changed what. InSettings may be
+		// null (then the settings CDO is used).
+		const UUnrealGraphicsTweaksSettings* Settings = InSettings ? InSettings : GetDefault<UUnrealGraphicsTweaksSettings>();
 
-		const UUnrealGraphicsTweaksSettings* Settings = GetDefault<UUnrealGraphicsTweaksSettings>();
+		const int32 DiffuseMode = Settings ? static_cast<int32>(Settings->DiffuseMode) : 0;
+		const int32 AgXEnabled = (Settings && Settings->AgXEnabled) ? 1 : 0;
+		const int32 AgXPreset = Settings ? static_cast<int32>(Settings->AgXPreset) : 0;
 
 		const FString EngineDir = FPaths::EngineDir();
 		const FString ShadingModelsPath = FPaths::Combine(EngineDir, TEXT("Shaders/Private/ShadingModels.ush"));
@@ -356,6 +427,11 @@ namespace UnrealGraphicsTweaks
 			TEXT("Usage: UGT.SetAgXPreset <0-6>. Sets the AgX look preset and writes it into the engine shaders."),
 			FConsoleCommandWithArgsDelegate::CreateStatic(&UGTSetAgXPreset),
 			ECVF_Default);
+
+		// Mirror raw console "r.GraphicsTweaks.*" changes back into the settings object + shaders.
+		CVarGraphicsTweaksDiffuseMode.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&UGTOnDiffuseModeChanged));
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&UGTOnAgXEnabledChanged));
+		CVarGraphicsTweaksAgXPreset.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&UGTOnAgXPresetChanged));
 	}
 
 	void UnregisterConsoleCommands()
@@ -366,5 +442,9 @@ namespace UnrealGraphicsTweaks
 		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetDiffuseMode"));
 		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetAgXEnabled"));
 		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetAgXPreset"));
+
+		CVarGraphicsTweaksDiffuseMode.AsVariable()->ClearOnChangedCallback();
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->ClearOnChangedCallback();
+		CVarGraphicsTweaksAgXPreset.AsVariable()->ClearOnChangedCallback();
 	}
 }

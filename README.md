@@ -231,9 +231,11 @@ Short version — the full, honest register lives in
 
 ## License
 
-The license for this repository's original code (plugin, scripts, docs) has not
-been chosen yet — see the discussion in the repository. Third-party components
-retain their own licenses as described in [NOTICES.md](NOTICES.md).
+MIT — see [LICENSE](LICENSE) (© 2026 Denis Lasukov). The MIT grant covers this
+repository's original contributions (plugin, scripts, docs); third-party
+components retain their own terms as described in [NOTICES.md](NOTICES.md) —
+the AgX integration is MIT (© Missing Deadlines / Benjamin Wrensch), and Epic
+Games' engine shader code remains Epic's proprietary code.
 
 ## Repository layout
 
@@ -246,6 +248,7 @@ UnrealGraphicsTweaks/
 │   └── UnrealGraphicsTweaks/   # settings UI, CVars, commands, auto-writer
 ├── Scripts/               # Apply / Verify / Restore / Export engine patch
 ├── TestProject/           # bundled test project (junction to ../Plugins)
+├── LICENSE                # MIT (original code of this repository)
 ├── NOTICES.md             # third-party licenses & attribution
 └── README.md
 ```

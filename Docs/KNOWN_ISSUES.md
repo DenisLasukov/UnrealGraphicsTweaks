@@ -112,9 +112,11 @@ UE 5.8.4 (CL 58902052).
     Wrensch; nxrighthere's gist), with values sourced from Troy Sobotka's AgX
     (https://github.com/sobotka/AgX). The MIT notice is reproduced in
     `NOTICES.md` and a pointer comment ships inside the patched shader block.
-19. **No LICENSE file yet.** Until the repository owner adds one, all rights
-    to the original code/scripts/docs are reserved by default law. (AgX part
-    remains MIT per its notice; Epic parts remain Epic's.)
+19. **License.** The repository's original code is MIT (`LICENSE`,
+    © 2026 Denis Lasukov). The MIT grant covers this repository's original
+    contributions only: the AgX integration remains MIT per its own notice
+    (© Missing Deadlines / Benjamin Wrensch), and Epic Games' engine shader
+    code remains Epic's proprietary code (see item 17).
 
 ## E. "Things that could break" quick list
 

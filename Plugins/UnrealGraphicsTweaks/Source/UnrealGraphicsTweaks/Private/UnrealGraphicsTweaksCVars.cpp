@@ -10,6 +10,7 @@
 #include "UnrealGraphicsTweaksSettings.h"
 
 #if WITH_EDITOR
+#include "Engine/Engine.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
@@ -90,17 +91,38 @@ namespace
 	}
 
 #if WITH_EDITOR
-	// Shows an editor toast notification (bottom-right corner).
-	void UGTShowNotification(const FString& MainText, const FString& SubText)
+	// Triggers the engine's "RecompileShaders Changed": recompiles shaders whose source
+	// changed since the last compilation, i.e. applies the settings we just wrote.
+	void UGTRecompileShaders()
+	{
+#if !UE_BUILD_SHIPPING
+		if (GEngine)
+		{
+			GEngine->HandleRecompileShadersCommand(TEXT("Changed"), *GLog);
+		}
+#endif
+	}
+
+	// Shows an editor toast notification (bottom-right corner). With bShowRecompileButton,
+	// adds a "Recompile Shaders" button that applies the written settings right away.
+	void UGTShowNotification(const FString& MainText, const FString& SubText, bool bShowRecompileButton = false)
 	{
 		FNotificationInfo Info(FText::FromString(MainText));
 		if (!SubText.IsEmpty())
 		{
 			Info.SubText = FText::FromString(SubText);
 		}
-		Info.ExpireDuration = 10.0f;
+		Info.ExpireDuration = bShowRecompileButton ? 20.0f : 10.0f;
 		Info.bUseThrobber = false;
 		Info.bUseSuccessFailIcons = false;
+		if (bShowRecompileButton)
+		{
+			Info.ButtonDetails.Add(FNotificationButtonInfo(
+				FText::FromString(TEXT("Recompile Shaders")),
+				FText::FromString(TEXT("Recompiles the shaders we just changed and applies the new settings now.")),
+				FSimpleDelegate::CreateStatic(&UGTRecompileShaders),
+				SNotificationItem::CS_None));
+		}
 		FSlateNotificationManager::Get().AddNotification(Info);
 	}
 #endif
@@ -291,7 +313,8 @@ namespace UnrealGraphicsTweaks
 				: FString(TEXT("AgX: off"));
 			UGTShowNotification(
 				FString::Printf(TEXT("UnrealGraphicsTweaks: settings updated (Diffuse: %s, %s)"), *DiffuseModeName(DiffuseMode), *AgXDesc),
-				TEXT("To apply: run \"RecompileShaders Changed\" in the console (~), or restart the editor."));
+				TEXT("Press 'Recompile Shaders' to apply now, or restart the editor to apply on startup."),
+				/*bShowRecompileButton=*/ true);
 		}
 #endif
 	}

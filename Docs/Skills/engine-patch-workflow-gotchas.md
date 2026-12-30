@@ -36,8 +36,27 @@ When editing engine sources / maintaining patches for the UE 5.8 Launcher instal
    metadata. A comment + explicit `UMETA(ToolTip = "...")` on the same entry = "Metadata key
    'ToolTip' first seen with value ... then ..." build error. Keep enum entries comment-free
    (put the explanation in the `ToolTip` text itself).
+8. **CVar `SetBy` priority blocks weaker writers.** The console manager applies a `Set()` only
+   if `NewSetBy >= CurrentSetBy`. A raw console set of a plugin CVar (Console priority) silently
+   freezes later `ExportValuesToConsoleVariables` writes (ProjectSetting priority) - settings
+   stop propagating and everything looks "broken after one console command". Robust pattern
+   (used by this plugin): the settings object is the source of truth (`ApplyToShaders` reads it,
+   never the CVars), CVars are a mirror, and `IConsoleVariable::SetOnChangedCallback` syncs raw
+   console sets back into settings. Note the callback fires **even when the value is unchanged**
+   and always on the game thread - guard it with a value comparison to avoid redundant writes.
+9. **Plugin-written defines pollute `Export-Patch`.** The patch is a diff backup -> current, so
+   regenerating after a test session bakes the *tested* values (`UGT_DIFFUSE_MODE 3`,
+   `UGT_AgXEnabled 1`, `%g`-formatted CDL floats) into the shipped defaults. Before exporting:
+   reset every auto-edited define in the engine files to its canonical default, re-export, then
+   grep the patch for `#define` to confirm. Cross-check `patchedSha256`: a correctly reset file
+   must hash back to the previously recorded value.
+10. **Never hand-edit a patch file.** Changing any added line (even a comment) shifts hunk
+    counts (`@@ -a,b +c,d @@`) and breaks `git apply`. Always regenerate with `Export-Patch.ps1`
+    and update the manifest hashes; verify with a scratch `git apply --check` against the
+    `.backup` tree plus `Verify-EnginePatch.ps1` (expects `State: consistent`).
 
 ## Links
 
-- `EnginePatches/5.8/0001-phase1-brdf-and-tonemapper.patch` — first real patch (8 files).
+- `EnginePatches/5.8/0001-shader-diffuse-and-agx.patch` — the shipped shader-only patch (3 files).
+- `EnginePatches/5.8-full-cpp-future/` — archived C++ variant (needs a source engine build).
 - `Docs/adr/0001-engine-patch-strategy.md`, `Docs/rfc/0001-plugin-design.md`.

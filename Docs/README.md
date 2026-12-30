@@ -11,6 +11,7 @@ A plugin for Unreal Engine 5.8:
 - [`adr/`](adr/) — ADRs (Architecture Decision Records): recorded architectural decisions.
 - [`rnd/`](rnd/) — research notes: engine internals, references, comparisons.
 - [`skills/`](skills/) — practical know-how accumulated during the project: patterns, gotchas, checklists.
+- [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) — the honest register: limitations, sharp edges, "things that can break", legal risks.
 
 ## File naming
 
@@ -29,11 +30,11 @@ UnrealGraphicsTweaks/
 ├── Plugins/
 │   └── UnrealGraphicsTweaks/
 │       ├── UnrealGraphicsTweaks.uplugin
-│       └── Source/
-│           ├── UnrealGraphicsTweaks/        # Runtime: CVars, settings, logic
-│           └── UnrealGraphicsTweaksEditor/  # Editor: UI, toolbar
+│       └── Source/UnrealGraphicsTweaks/     # Runtime module: settings, CVars, commands, shader auto-writer
 ├── Scripts/                       # apply / verify / restore engine patches
-└── TestProject/                   # optional test .uproject
+├── TestProject/                   # optional test .uproject
+├── NOTICES.md                     # third-party licenses & attribution (AgX etc.)
+└── README.md                      # user-facing install & usage guide
 ```
 
 `TestProject` references the root plugin through a local junction `TestProject/Plugins -> ../Plugins`
@@ -68,7 +69,8 @@ Scripts (run from the repo root; `Apply` needs write access to the engine instal
 ```
 
 `Apply`/`Restore` keep pristine backups in `EnginePatches/<version>/.backup/` (gitignored).
-C++ changes require an engine rebuild after applying; shader changes recompile automatically.
+The 5.8 patch set is shader-only (no engine C++ changes): after applying, shaders recompile
+on the next editor start (or via `RecompileShaders Changed` + editor restart).
 Pass `-EnginePath <path>` to target a non-default engine install.
 
 Note: Epic marks C++ sources read-only in the Launcher install; `Apply`/`Restore` clear that

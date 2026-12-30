@@ -159,7 +159,7 @@ namespace
 			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetDiffuseMode: value out of range 0..%d"), MaxValue);
 			return;
 		}
-		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(Value, ECVF_SetByConsole);
+		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(Value, ECVF_SetByProjectSetting);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.DiffuseMode = %d (%s)"), Value, *DiffuseModeName(Value));
 		UnrealGraphicsTweaks::ApplyToShaders();
 	}
@@ -172,7 +172,7 @@ namespace
 			return;
 		}
 		const int32 Value = FCString::Atoi(*Args[0]) != 0 ? 1 : 0;
-		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Value, ECVF_SetByConsole);
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Value, ECVF_SetByProjectSetting);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXEnabled = %d"), Value);
 		UnrealGraphicsTweaks::ApplyToShaders();
 	}
@@ -191,7 +191,7 @@ namespace
 			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetAgXPreset: value out of range 0..%d"), MaxValue);
 			return;
 		}
-		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(Value, ECVF_SetByConsole);
+		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(Value, ECVF_SetByProjectSetting);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXPreset = %d (%s)"), Value, *AgXPresetName(Value));
 		UnrealGraphicsTweaks::ApplyToShaders();
 	}
@@ -206,9 +206,13 @@ namespace UnrealGraphicsTweaks
 		{
 			return;
 		}
-		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(static_cast<int32>(Settings->DiffuseMode), ECVF_SetByCode);
-		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Settings->AgXEnabled ? 1 : 0, ECVF_SetByCode);
-		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(static_cast<int32>(Settings->AgXPreset), ECVF_SetByCode);
+		// Use ECVF_SetByProjectSetting (same priority the settings UI exports with) so these
+		// never override-block each other. A Set() with a WEAKER SetBy than the current one is
+		// ignored by the console manager (NewSetBy >= CurrentSetBy required), so mixing priorities
+		// here would make later settings edits silently stop propagating.
+		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(static_cast<int32>(Settings->DiffuseMode), ECVF_SetByProjectSetting);
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Settings->AgXEnabled ? 1 : 0, ECVF_SetByProjectSetting);
+		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(static_cast<int32>(Settings->AgXPreset), ECVF_SetByProjectSetting);
 	}
 
 	void ApplyToShaders()

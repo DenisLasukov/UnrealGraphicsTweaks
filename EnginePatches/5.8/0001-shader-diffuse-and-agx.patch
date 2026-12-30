@@ -1,0 +1,411 @@
+diff --git a/Engine/Shaders/Private/BRDF.ush b/Engine/Shaders/Private/BRDF.ush
+index 59b8a9c..5625d10 100644
+--- a/Engine/Shaders/Private/BRDF.ush
++++ b/Engine/Shaders/Private/BRDF.ush
+@@ -232,6 +232,79 @@ float3 Diffuse_EON( float3 DiffuseColor, float Roughness, float NoV, float NoL,
+ 	return Rho * (f_ss + Rho * f_ms) * (1.0 / PI);
+ }
+ 
++// ==== UnrealGraphicsTweaks begin ====
++// Additional diffuse BRDFs for the mode dispatcher (ShadingModels.ush::UGT_EvaluateDiffuse).
++// See Docs/rnd/2026-12-30-ue58-engine-research.md (Chan 2018 original vs Epic comparison).
++
++// [Oren-Nayar 1994, "Generalization of the Lambertian Model and Implications for Machine Vision"]
++// Classic formulation (reference: open-shaders BRDF.hlsli), scalar-friendly form for UE BRDF signatures.
++float3 Diffuse_OrenNayar_Classic( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH )
++{
++	float a = Roughness * Roughness * 0.25;
++	float A = 1.0 - 0.5 * ( a / ( a + 0.33 ) );
++	float B = 0.45 * ( a / ( a + 0.09 ) );
++
++	float VoL = 2.0 * VoH * VoH - 1.0;			// dot(V, L) via double-angle identity
++	float Cosri = VoL - NoV * NoL;				// dot(V - N*NoV, L - N*NoL)
++	float SinV = sqrt( saturate( 1.0 - NoV * NoV ) );
++	float SinL = sqrt( saturate( 1.0 - NoL * NoL ) );
++
++	float Gamma = Cosri / max( SinV * SinL, 1e-4 );
++	float C = SinV * SinL / ( 1e-4 + max( NoV, NoL ) );
++
++	return DiffuseColor * ( 1.0 / PI ) * ( A + B * max( 0.0, Gamma ) * C );
++}
++
++// [Chan 2018, "Material Advances in Call of Duty: WWII"] - original formulation
++// (reference: open-shaders BRDF.hlsli Diffuse_Chan; SIGGRAPH 2018 course slides).
++float3 Diffuse_Chan2018_Original( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH )
++{
++	float a = Roughness * Roughness;
++	float a2 = a * a;
++	float g = saturate( ( 1.0 / 18.0 ) * log2( 2 * rcp( a2 ) - 1 ) );
++
++	float F0 = VoH + pow( 1 - VoH, 5 );
++	float FdV = 1 - 0.75 * pow( 1 - NoV, 5 );
++	float FdL = 1 - 0.75 * pow( 1 - NoL, 5 );
++
++	float Fd = lerp( F0, FdV * FdL, saturate( 2.2 * g - 0.5 ) );
++
++	float Fb = ( ( 34.5 * g - 59 ) * g + 24.5 ) * VoH * exp2( -max( 73.2 * g - 21.2, 8.9 ) * sqrt( NoH ) );
++
++	return DiffuseColor * ( 1.0 / PI ) * ( Fd + Fb );
++}
++
++// [Chan 2018, "Material Advances in Call of Duty: WWII"] - Epic's practical adaptation.
++// Extracted verbatim from the ROUGH_DIFFUSE_BRDF_VERSION #else branch of Diffuse_GGX_Rough()
++// (UnrealGraphicsTweaks) so the mode dispatcher can call it directly.
++float3 Diffuse_Chan2018_Practical( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
++{
++	float a2 = Pow4( Roughness );
++	// a2 = 2 / ( 1 + exp2( 18 * g )
++	float g = saturate( ( 1.0 / 18.0 ) * log2( 2 * rcpFast( a2 ) - 1 ) );
++
++	float F0 = VoH + Pow5( 1 - VoH );
++	float FdV = 1 - 0.75 * Pow5( 1 - NoV );
++	float FdL = 1 - 0.75 * Pow5( 1 - NoL );
++
++	// Rough (F0) to smooth (FdV * FdL) response interpolation
++	float Fd = lerp( F0, FdV * FdL, saturate( 2.2 * g - 0.5 ) );
++
++	// Retro reflectivity contribution.
++	float Fb = ( ( 34.5 * g - 59 ) * g + 24.5 ) * VoH * exp2( -max( 73.2 * g - 21.2, 8.9 ) * sqrtFast( NoH ) );
++	// It fades out when lights become area lights in order to avoid visual artefacts.
++	Fb *= RetroReflectivityWeight;
++
++	float Lobe = ( 1 / PI ) * ( Fd + Fb );
++
++	// Clamp the lobe to 1 for practical benefits at high roughness
++	// (bright edges with normal maps, furnace test - see the original branch comment).
++	Lobe = min( 1.0, Lobe );
++
++	return DiffuseColor * Lobe;
++}
++// ==== UnrealGraphicsTweaks end ====
++
+ #define ROUGH_DIFFUSE_BRDF_VERSION 3
+ // This models a rough surface that has a GGX NDF where each microfacet has a lambertian response. Various models have been proposed
+ // to try and approximate this behavior.
+@@ -263,32 +336,9 @@ float3 Diffuse_GGX_Rough( float3 DiffuseColor, float Roughness, float NoV, float
+ 	return (1 / PI) * DiffuseColor * (DiffuseSS + DiffuseMS);
+ #else
+ 	// [ Chan 2018, "Material Advances in Call of Duty: WWII" ]
+-	// It has been extended here to fade out retro reflectivity contribution from area light in order to avoid visual artefacts.
+-	float a2 = Pow4(Roughness);
+-	// a2 = 2 / ( 1 + exp2( 18 * g )
+-	float g = saturate( (1.0 / 18.0) * log2( 2 * rcpFast(a2) - 1 ) );
+-
+-	float F0 = VoH + Pow5( 1 - VoH );
+-	float FdV = 1 - 0.75 * Pow5( 1 - NoV );
+-	float FdL = 1 - 0.75 * Pow5( 1 - NoL );
+-
+-	// Rough (F0) to smooth (FdV * FdL) response interpolation
+-	float Fd = lerp( F0, FdV * FdL, saturate( 2.2 * g - 0.5 ) );
+-
+-	// Retro reflectivity contribution.
+-	float Fb = ( (34.5 * g - 59 ) * g + 24.5 ) * VoH * exp2( -max( 73.2 * g - 21.2, 8.9 ) * sqrtFast( NoH ) );
+-	// It fades out when lights become area lights in order to avoid visual artefacts.
+-	Fb *= RetroReflectivityWeight;
+-
+-	float Lobe = (1 / PI) * (Fd + Fb);
+-
+-	// We clamp the BRDF lobe value to an arbitrary value of 1 to get some practical benefits at high roughness:
+-	// - This is to avoid too bright edges when using normal map on a mesh and the local bases, L, N and V ends up in an top emisphere setup.
+-	// - This maintains the full proper rough look of a sphere when not using normal maps.
+-	// - This also fixes the furnace test returning too much energy at the edge of a mesh.
+-	Lobe = min(1.0, Lobe);
+-
+-	return DiffuseColor * Lobe;
++	// UnrealGraphicsTweaks: body moved verbatim to Diffuse_Chan2018_Practical() above so the
++	// mode dispatcher can call it directly.
++	return Diffuse_Chan2018_Practical( DiffuseColor, Roughness, NoV, NoL, VoH, NoH, RetroReflectivityWeight );
+ #endif
+ }
+ 
+diff --git a/Engine/Shaders/Private/PostProcessTonemap.usf b/Engine/Shaders/Private/PostProcessTonemap.usf
+index 1062934..7a6deba 100644
+--- a/Engine/Shaders/Private/PostProcessTonemap.usf
++++ b/Engine/Shaders/Private/PostProcessTonemap.usf
+@@ -210,6 +210,165 @@ half3 ColorLookupTable( half3 LinearColor )
+ 	return OutDeviceColor * LUTMax;
+ }
+ 
++// ============================================================================
++// ==== UnrealGraphicsTweaks: AgX view transform (shader-only, gist-based) ====
++// Based on T. Mansanc's AgX (https://github.com/sobotka/AgX) and the MIT-licensed
++// community HLSL reference (Missing Deadlines / nxrighthere gist), adapted for
++// UnrealGraphicsTweaks (AGX_PRESET presets + User preset + plugin auto-config).
++//
++// TRADE-OFFS (shader-only path on an installed engine):
++//  - AgX expects Working Color Space = sRGB / Rec709 (the plugin warns otherwise).
++//  - While AgX is enabled, PPV color grading is bypassed (ApplyAgX replaces the
++//    grading-LUT lookup). Re-enable grading by setting UGT_AgXEnabled to 0.
++//
++// ---- UGT AgX CONFIG (auto-edited by the UnrealGraphicsTweaks plugin) ----
++// UGT_AgXEnabled : 1 = AgX tonemapper active, 0 = engine default (grading LUT).
++// AGX_PRESET     : 0=Default 1=Golden 2=Punchy 3=Teal&Orange 4=Vintage 5=HighContrast 6=User.
++// UGT_AgxUser*   : ASC CDL values used when AGX_PRESET == 6 (User).
++#define UGT_AgXEnabled 0
++#define AGX_PRESET 0
++#define UGT_AgxUserSlope  float3(1.0, 1.0, 1.0)
++#define UGT_AgxUserOffset float3(0.0, 0.0, 0.0)
++#define UGT_AgxUserPower  float3(1.0, 1.0, 1.0)
++#define UGT_AgxUserSat    1.0
++// ---- end UGT AgX CONFIG ----
++
++float3 UGT_AgxDefaultContrastApprox(float3 x)
++{
++	const float3 x2 = x * x;
++	const float3 x4 = x2 * x2;
++
++	return + 15.5   * x4 * x2
++		   - 40.14  * x4 * x
++		   + 31.96  * x4
++		   - 6.868  * x2 * x
++		   + 0.4298 * x2
++		   + 0.1191 * x
++		   - 0.00232;
++}
++
++float3 UGT_Agx(float3 val)
++{
++	const float3x3 agx_mat = float3x3(
++		0.842479062253094, 0.0423282422610123, 0.0423756549057051,
++		0.0784335999999992,  0.878468636469772,  0.0784336,
++		0.0792237451477643, 0.0791661274605434, 0.879142973793104);
++
++	// AgX log2 range adjusted for Unreal's zero-exposure-compensation pipeline.
++	const float min_ev = -12.47393f;
++	const float max_ev = 0.526069f;
++
++	// Input transform (inset)
++	val = mul(val, agx_mat);
++
++	// Log2 space encoding (epsilon clamp: channel values can go slightly negative)
++	val = clamp(log2(max(val, 1e-6)), min_ev, max_ev);
++	val = (val - min_ev) / (max_ev - min_ev);
++
++	// Sigmoid approximation
++	val = UGT_AgxDefaultContrastApprox(val);
++
++	return val;
++}
++
++float3 UGT_AgxEotf(float3 val)
++{
++	const float3x3 agx_mat_inv = float3x3(
++		1.19687900512017, -0.0528968517574562, -0.0529716355144438,
++		-0.0980208811401368, 1.15190312990417, -0.0980434501171241,
++		-0.0990297440797205, -0.0989611768448433, 1.15107367264116);
++
++	// Inverse input transform (outset)
++	val = mul(val, agx_mat_inv);
++
++	// sRGB IEC 61966-2-1 2.2 exponent reference EOTF (linearizes the output)
++	val = pow(max(val, 0.0), 2.2);
++
++	return val;
++}
++
++float3 UGT_AgxLook(float3 val)
++{
++	const float3 lw = float3(0.2126, 0.7152, 0.0722);
++	const float luma = dot(val, lw);
++
++	// ASC CDL defaults
++	const float3 defaultOffset = float3(0.0, 0.0, 0.0);
++	float3 slope = float3(1.0, 1.0, 1.0);
++	float3 power = float3(1.0, 1.0, 1.0);
++	float3 offset = defaultOffset;
++	float sat = 1.0;
++	float3 shadowTint = float3(0.0, 0.0, 0.0);
++	float3 highlightTint = float3(0.0, 0.0, 0.0);
++
++#if AGX_PRESET == 1
++	// Golden
++	slope = float3(1.0, 0.9, 0.5);
++	power = float3(0.8, 0.8, 0.8);
++	sat = 0.8;
++#elif AGX_PRESET == 2
++	// Punchy
++	power = float3(1.35, 1.35, 1.35);
++	sat = 1.4;
++#elif AGX_PRESET == 3
++	// Teal & Orange (Hollywood split-tone: cool shadows, warm highlights)
++	shadowTint = float3(-0.02, 0.01, 0.03);
++	highlightTint = float3(0.03, 0.015, -0.02);
++	sat = 1.1;
++#elif AGX_PRESET == 4
++	// Vintage (faded, lifted blacks, desaturated)
++	slope = float3(0.95, 0.95, 0.9);
++	offset = float3(0.03, 0.025, 0.02);
++	power = float3(0.9, 0.9, 0.95);
++	sat = 0.85;
++#elif AGX_PRESET == 5
++	// HighContrast / Noir
++	power = float3(1.25, 1.25, 1.25);
++	sat = 1.1;
++#elif AGX_PRESET == 6
++	// User (custom ASC CDL from the plugin settings)
++	slope = UGT_AgxUserSlope;
++	offset = UGT_AgxUserOffset;
++	power = UGT_AgxUserPower;
++	sat = UGT_AgxUserSat;
++#endif
++
++	// ASC CDL
++	val = pow(max(val * slope + offset, 0.0), power);
++
++	// Split-tone (shadows / highlights); compiled out for presets without tints
++	if (any(shadowTint) || any(highlightTint))
++	{
++		float s = saturate(1.0 - luma * 2.0); // 1 in shadows -> 0 at midtones
++		float h = saturate(luma * 2.0 - 1.0); // 0 at midtones -> 1 in highlights
++		val += shadowTint * s + highlightTint * h;
++	}
++
++	// Saturation around luma
++	return luma + sat * (val - luma);
++}
++
++half3 UGT_ApplyAgX(half3 LinearColorRec709)
++{
++	LinearColorRec709 = UGT_Agx(LinearColorRec709);
++	LinearColorRec709 = UGT_AgxLook(LinearColorRec709);
++	LinearColorRec709 = UGT_AgxEotf(LinearColorRec709);
++
++	return LinearColorRec709;
++}
++
++// Routes the tonemap/grading lookup: AgX when enabled, engine grading LUT otherwise.
++half3 UGT_TonemapColorLookup(half3 LinearColor)
++{
++#if UGT_AgXEnabled
++	return UGT_ApplyAgX(LinearColor);
++#else
++	return ColorLookupTable(LinearColor);
++#endif
++}
++// ==== end UnrealGraphicsTweaks AgX ====
++// ============================================================================
++
+ // can be optimized
+ float2 ScreenPosToUV(float2 ScreenPos, float2 ExtentInverse)
+ {
+@@ -542,7 +701,7 @@ float4 TonemapCommonPS(
+ 		}
+ 		#endif
+ 		
+-		half3 OutDeviceColor = ColorLookupTable(FinalLinearColor);
++		half3 OutDeviceColor = UGT_TonemapColorLookup(FinalLinearColor);
+ 
+ 		half LuminanceForPostProcessAA = dot(OutDeviceColor, half3(0.299f, 0.587f, 0.114f));
+ 		OutLuminance = LuminanceForPostProcessAA;
+@@ -714,7 +873,7 @@ void MobileCustomResolve_MainPS(
+ 
+ 	half3 LinearColor = SceneColor.rgb * OneOverPreExposure;
+ 	LinearColor *= ColorScale0.rgb; // SceneColorTint
+-	half3 DeviceColor = ColorLookupTable(LinearColor);
++	half3 DeviceColor = UGT_TonemapColorLookup(LinearColor);
+ 
+ 	OutColor.rgb = DeviceColor;
+ 	OutColor.a = 1.0;
+diff --git a/Engine/Shaders/Private/ShadingModels.ush b/Engine/Shaders/Private/ShadingModels.ush
+index c50f26f..0b3d222 100644
+--- a/Engine/Shaders/Private/ShadingModels.ush
++++ b/Engine/Shaders/Private/ShadingModels.ush
+@@ -208,6 +208,61 @@ half3 DualSpecularGGX(half AverageRoughness, half Lobe0Roughness, half Lobe1Roug
+ 	return (D * Vis) * F;
+ }
+ 
++// ==== UnrealGraphicsTweaks begin ====
++// Diffuse BRDF mode dispatcher (UnrealGraphicsTweaks, see Docs/rfc/0001-plugin-design.md).
++//
++// UGT_DIFFUSE_MODE: compile-time mode selector (0 = engine default behaviour;
++//   1=Lambert 2=Burley 3=OrenNayar(1994) 4=OrenNayar(Gotanda2012) 5=Gotanda2014
++//   6=EON2025 7=Chan2018(original) 8=Chan2018(practical)).
++// UGT_RUNTIME_DIFFUSE (engine patch; dev/test builds only): when 1, the mode comes from
++//   View.UnrealGraphicsTweaksDiffuseMode (plumbed from the r.GraphicsTweaks.DiffuseMode CVar
++//   registered by the plugin) and switches at runtime; shipping builds keep the compile-time
++//   path (single BRDF path in the shader, zero runtime cost).
++#ifndef UGT_DIFFUSE_MODE
++	#define UGT_DIFFUSE_MODE 0
++#endif
++
++float3 UGT_EvaluateDiffuse( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
++{
++#if UGT_RUNTIME_DIFFUSE
++	const uint UGTMode = View.UnrealGraphicsTweaksDiffuseMode;
++	switch ( UGTMode )
++	{
++	case 1: return Diffuse_Lambert( DiffuseColor );
++	case 2: return Diffuse_Burley( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 3: return Diffuse_OrenNayar_Classic( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 4: return Diffuse_OrenNayar( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 5: return Diffuse_Gotanda( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 6: { const float VoL = 2.0 * VoH * VoH - 1.0; return Diffuse_EON( DiffuseColor, Roughness, NoV, NoL, VoL ); }
++	case 7: return Diffuse_Chan2018_Original( DiffuseColor, Roughness, NoV, NoL, VoH, NoH );
++	case 8: return Diffuse_Chan2018_Practical( DiffuseColor, Roughness, NoV, NoL, VoH, NoH, RetroReflectivityWeight );
++	default: break;
++	}
++#else
++	#if UGT_DIFFUSE_MODE == 1
++	return Diffuse_Lambert( DiffuseColor );
++	#elif UGT_DIFFUSE_MODE == 2
++	return Diffuse_Burley( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 3
++	return Diffuse_OrenNayar_Classic( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 4
++	return Diffuse_OrenNayar( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 5
++	return Diffuse_Gotanda( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 6
++	{ const float VoL = 2.0 * VoH * VoH - 1.0; return Diffuse_EON( DiffuseColor, Roughness, NoV, NoL, VoL ); }
++	#elif UGT_DIFFUSE_MODE == 7
++	return Diffuse_Chan2018_Original( DiffuseColor, Roughness, NoV, NoL, VoH, NoH );
++	#elif UGT_DIFFUSE_MODE == 8
++	return Diffuse_Chan2018_Practical( DiffuseColor, Roughness, NoV, NoL, VoH, NoH, RetroReflectivityWeight );
++	#endif
++#endif
++
++	// Unreachable for the guarded caller; safe fallback.
++	return Diffuse_Lambert( DiffuseColor );
++}
++// ==== UnrealGraphicsTweaks end ====
++
+ // UE_DEPRECATED 5.7 - Deprecated by Substrate
+ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
+ {
+@@ -251,14 +306,31 @@ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLig
+ 
+ 		Context.NoV = saturate(abs( Context.NoV ) + 1e-5);
+ 
++		// ==== UnrealGraphicsTweaks begin ====
++		// Mode != 0 routes through the UGT dispatcher; mode 0 keeps the engine behaviour
++		// (including the MATERIAL_ROUGHDIFFUSE interaction) untouched.
++#if UGT_RUNTIME_DIFFUSE
++		const uint UGTMode = View.UnrealGraphicsTweaksDiffuseMode;
++#else
++		const uint UGTMode = UGT_DIFFUSE_MODE;
++#endif
++		BRANCH
++		if (UGTMode != 0)
++		{
++			Lighting.Diffuse = UGT_EvaluateDiffuse(GBuffer.DiffuseColor, GBuffer.Roughness, NoV, AreaLight.NoL, VoH, NoH, GetAreaLightDiffuseMicroReflWeight(AreaLight));
++		}
++		else
++		{
+ #if MATERIAL_ROUGHDIFFUSE
+-		// Diffuse model with roughness == specular roughness. This is not necessarily a good model of reality because it assumes microfacets with lambertian response.
+-		// The limit behavior of SSS as the mean free path gets small behaves differently, but this is a start.
+-		// Also we cannot use the morphed context maximising NoH as this is causing visual artefact when interpolating rough/smooth diffuse response. (SUBSTRATE_TODO: Check this again with latest rough diffuse model)
+-		Lighting.Diffuse = Diffuse_GGX_Rough(GBuffer.DiffuseColor, GBuffer.Roughness, NoV, AreaLight.NoL, VoH, NoH, GetAreaLightDiffuseMicroReflWeight(AreaLight));
++			// Diffuse model with roughness == specular roughness. This is not necessarily a good model of reality because it assumes microfacets with lambertian response.
++			// The limit behavior of SSS as the mean free path gets small behaves differently, but this is a start.
++			// Also we cannot use the morphed context maximising NoH as this is causing visual artefact when interpolating rough/smooth diffuse response. (SUBSTRATE_TODO: Check this again with latest rough diffuse model)
++			Lighting.Diffuse = Diffuse_GGX_Rough(GBuffer.DiffuseColor, GBuffer.Roughness, NoV, AreaLight.NoL, VoH, NoH, GetAreaLightDiffuseMicroReflWeight(AreaLight));
+ #else
+-		Lighting.Diffuse = Diffuse_Lambert(GBuffer.DiffuseColor);
++			Lighting.Diffuse = Diffuse_Lambert(GBuffer.DiffuseColor);
+ #endif
++		}
++		// ==== UnrealGraphicsTweaks end ====
+ 		Lighting.Diffuse *= AreaLight.FalloffColor * (AreaLight.Falloff * AreaLight.NoL);
+ 
+ 		BRANCH

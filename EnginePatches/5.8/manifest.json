@@ -1,6 +1,6 @@
 {
-	"engineVersion": "5.8.3",
-	"changelist": 58210709,
+	"engineVersion": "5.8.4",
+	"changelist": 58902052,
 	"versionFile": "Engine/Binaries/Win64/UnrealEditor.version",
 	"files": [
 		{

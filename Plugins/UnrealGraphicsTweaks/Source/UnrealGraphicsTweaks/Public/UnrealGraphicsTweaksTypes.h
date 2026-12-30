@@ -4,11 +4,11 @@
 #include "UnrealGraphicsTweaksTypes.generated.h"
 
 /**
- * Diffuse BRDF modes selectable via r.GraphicsTweaks.DiffuseMode
- * and Project Settings -> Plugins -> Unreal Graphics Tweaks.
+ * Diffuse BRDF modes for the Default Lit shading model.
  *
- * Phase 1 ("hello"): values exist as a settings/CVar mirror only;
- * the actual shader wiring arrives with the engine patch (see RFC 0001).
+ * The plugin writes the selected value to UGT_DIFFUSE_MODE in the engine's
+ * ShadingModels.ush (auto-config); it takes effect after a shader recompile and
+ * an editor restart. Values match the shader dispatcher (0-8).
  */
 UENUM()
 enum class EGraphicsTweaksDiffuseMode : uint8
@@ -25,13 +25,20 @@ enum class EGraphicsTweaksDiffuseMode : uint8
 };
 
 /**
- * Tonemapper methods. Filmic and StandardACES mirror the engine's ETonemappingMethod
- * (bridged through r.LUT.TonemappingMethod); AgX requires the engine patch (phase 1).
+ * AgX look presets. Written to AGX_PRESET in the engine's PostProcessTonemap.usf
+ * (auto-config); values match the shader's #if AGX_PRESET branches (0-6).
+ *
+ * Note: while AgX is enabled it replaces the grading-LUT lookup, so PPV color
+ * grading is bypassed. AgX expects Working Color Space = sRGB / Rec709.
  */
 UENUM()
-enum class EGraphicsTweaksTonemapperMethod : uint8
+enum class EGraphicsTweaksAgXPreset : uint8
 {
-	Filmic		 UMETA(DisplayName = "Filmic"),
-	StandardACES UMETA(DisplayName = "Standard ACES"),
-	AgX			 UMETA(DisplayName = "AgX (requires engine patch)"),
+	Default		UMETA(DisplayName = "Default"),
+	Golden		UMETA(DisplayName = "Golden"),
+	Punchy		UMETA(DisplayName = "Punchy"),
+	TealOrange	UMETA(DisplayName = "Teal & Orange"),
+	Vintage		UMETA(DisplayName = "Vintage"),
+	HighContrast	UMETA(DisplayName = "High Contrast / Noir"),
+	User		UMETA(DisplayName = "User (custom ASC CDL)"),
 };

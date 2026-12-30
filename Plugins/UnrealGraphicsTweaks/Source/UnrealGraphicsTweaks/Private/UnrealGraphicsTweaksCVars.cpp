@@ -1,40 +1,38 @@
 #include "UnrealGraphicsTweaksCVars.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/UnrealType.h"
 #include "UnrealGraphicsTweaksTypes.h"
+#include "UnrealGraphicsTweaksSettings.h"
 
 DEFINE_LOG_CATEGORY(LogUnrealGraphicsTweaks);
 
 namespace
 {
-	// Bridges r.GraphicsTweaks.TonemapperMethod to the engine's r.LUT.TonemappingMethod.
-	// Fires on change only, so project/PPV settings are not clobbered at startup.
-	// AgX (2) takes effect only with the UnrealGraphicsTweaks engine patch applied.
-	void UGTBridgeTonemapperMethod(IConsoleVariable* CVar)
-	{
-		IConsoleVariable* LutCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LUT.TonemappingMethod"));
-		if (LutCVar && (LutCVar->GetFlags() & ECVF_ReadOnly) == 0)
-		{
-			LutCVar->Set(CVar->GetInt(), ECVF_SetByCode);
-		}
-	}
-
 	TAutoConsoleVariable<int32> CVarGraphicsTweaksDiffuseMode(
 		TEXT("r.GraphicsTweaks.DiffuseMode"),
 		0,
 		TEXT("Diffuse BRDF mode (UnrealGraphicsTweaks).\n")
 		TEXT(" 0=EngineDefault 1=Lambert 2=Burley 3=OrenNayar 4=OrenNayarGotanda2012 5=Gotanda2014 6=EON2025 7=Chan2018 8=Chan2018Practical\n")
-		TEXT("Affects the Default Lit shading model; requires the UnrealGraphicsTweaks engine patch (see RFC 0001)."),
+		TEXT("State mirror. The plugin writes it to UGT_DIFFUSE_MODE in ShadingModels.ush (UGT.Apply / Project Settings). Requires the engine patch + shader recompile + editor restart."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<int32> CVarGraphicsTweaksTonemapperMethod(
-		TEXT("r.GraphicsTweaks.TonemapperMethod"),
+	TAutoConsoleVariable<int32> CVarGraphicsTweaksAgXEnabled(
+		TEXT("r.GraphicsTweaks.AgXEnabled"),
 		0,
-		TEXT("Tonemapper method (UnrealGraphicsTweaks): 0=Filmic 1=StandardACES 2=AgX.\n")
-		TEXT("Bridged to the engine r.LUT.TonemappingMethod on change; AgX requires the engine patch."),
-		FConsoleVariableDelegate::CreateStatic(&UGTBridgeTonemapperMethod),
+		TEXT("AgX tonemapper enabled (UnrealGraphicsTweaks): 0=off (engine Filmic/ACES), 1=on.\n")
+		TEXT("State mirror; written to UGT_AgXEnabled in PostProcessTonemap.usf. AgX expects Working Color Space = sRGB/Rec709 and bypasses PPV grading while active."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarGraphicsTweaksAgXPreset(
+		TEXT("r.GraphicsTweaks.AgXPreset"),
+		0,
+		TEXT("AgX look preset (UnrealGraphicsTweaks): 0=Default 1=Golden 2=Punchy 3=TealOrange 4=Vintage 5=HighContrast 6=User.\n")
+		TEXT("State mirror; written to AGX_PRESET in PostProcessTonemap.usf. Preset 6 (User) uses the ASC CDL fields from Project Settings."),
 		ECVF_Default);
 
 	FString DiffuseModeName(int32 Value)
@@ -42,35 +40,75 @@ namespace
 		return StaticEnum<EGraphicsTweaksDiffuseMode>()->GetNameStringByValue(Value);
 	}
 
-	FString TonemapperMethodName(int32 Value)
+	FString AgXPresetName(int32 Value)
 	{
-		return StaticEnum<EGraphicsTweaksTonemapperMethod>()->GetNameStringByValue(Value);
+		return StaticEnum<EGraphicsTweaksAgXPreset>()->GetNameStringByValue(Value);
+	}
+
+	// Replaces the value part of a "#define <Name> <value>" line in-place, preserving
+	// the rest of the file (including CRLF line endings). Returns false if not found.
+	bool UGTReplaceDefineValue(FString& Content, const TCHAR* DefineName, const FString& NewValue)
+	{
+		const FString SearchPrefix = FString::Printf(TEXT("#define %s"), DefineName);
+		const int32 Idx = Content.Find(SearchPrefix);
+		if (Idx == INDEX_NONE)
+		{
+			return false;
+		}
+
+		int32 ValueStart = Idx + SearchPrefix.Len();
+		while (ValueStart < Content.Len() && (Content[ValueStart] == TEXT(' ') || Content[ValueStart] == TEXT('\t')))
+		{
+			ValueStart++;
+		}
+
+		// Locate the end of the define line (CRLF or LF).
+		const FString Rest = Content.RightChop(ValueStart);
+		const int32 CrlfIdx = Rest.Find(TEXT("\r\n"));
+		const int32 LnIdx = Rest.Find(TEXT("\n"));
+		int32 LineEnd;
+		if (CrlfIdx != INDEX_NONE && (LnIdx == INDEX_NONE || CrlfIdx <= LnIdx))
+		{
+			LineEnd = ValueStart + CrlfIdx;
+		}
+		else if (LnIdx != INDEX_NONE)
+		{
+			LineEnd = ValueStart + LnIdx;
+		}
+		else
+		{
+			LineEnd = Content.Len();
+		}
+
+		Content = Content.Left(ValueStart) + NewValue + Content.Mid(LineEnd);
+		return true;
 	}
 
 	void UGTDump()
 	{
 		const int32 DiffuseMode = CVarGraphicsTweaksDiffuseMode.GetValueOnAnyThread();
-		const int32 Tonemapper = CVarGraphicsTweaksTonemapperMethod.GetValueOnAnyThread();
+		const int32 AgXEnabled = CVarGraphicsTweaksAgXEnabled.GetValueOnAnyThread();
+		const int32 AgXPreset = CVarGraphicsTweaksAgXPreset.GetValueOnAnyThread();
 
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("=== UnrealGraphicsTweaks state ==="));
-		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.DiffuseMode      = %d (%s)"),
-			DiffuseMode, *DiffuseModeName(DiffuseMode));
-		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.TonemapperMethod = %d (%s)"),
-			Tonemapper, *TonemapperMethodName(Tonemapper));
+		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.DiffuseMode = %d (%s)"), DiffuseMode, *DiffuseModeName(DiffuseMode));
+		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXEnabled  = %d"), AgXEnabled);
+		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXPreset   = %d (%s)"), AgXPreset, *AgXPresetName(AgXPreset));
+		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("Run UGT.Apply to write these into the engine shaders, or use Project Settings -> Plugins -> Unreal Graphics Tweaks."));
+	}
 
-		const IConsoleVariable* LutCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LUT.TonemappingMethod"));
-		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("Engine r.LUT.TonemappingMethod    = %s (bridge comes with phase 1)"),
-			LutCVar ? *LutCVar->GetString() : TEXT("<not found>"));
+	void UGTApply()
+	{
+		UnrealGraphicsTweaks::ApplyToShaders();
 	}
 
 	void UGTSetDiffuseMode(const TArray<FString>& Args)
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Usage: UGT.SetDiffuseMode <0-8> (see r.GraphicsTweaks.DiffuseMode help)"));
+			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Usage: UGT.SetDiffuseMode <0-8>"));
 			return;
 		}
-
 		const int32 Value = FCString::Atoi(*Args[0]);
 		const int32 MaxValue = static_cast<int32>(EGraphicsTweaksDiffuseMode::Chan2018Practical);
 		if (Value < 0 || Value > MaxValue)
@@ -78,54 +116,172 @@ namespace
 			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetDiffuseMode: value out of range 0..%d"), MaxValue);
 			return;
 		}
-
 		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(Value, ECVF_SetByConsole);
 		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.DiffuseMode = %d (%s)"), Value, *DiffuseModeName(Value));
+		UnrealGraphicsTweaks::ApplyToShaders();
 	}
 
-	void UGTSetTonemapperMethod(const TArray<FString>& Args)
+	void UGTSetAgXEnabled(const TArray<FString>& Args)
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Usage: UGT.SetTonemapperMethod <0-2> (see r.GraphicsTweaks.TonemapperMethod help)"));
+			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Usage: UGT.SetAgXEnabled <0|1>"));
 			return;
 		}
+		const int32 Value = FCString::Atoi(*Args[0]) != 0 ? 1 : 0;
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Value, ECVF_SetByConsole);
+		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXEnabled = %d"), Value);
+		UnrealGraphicsTweaks::ApplyToShaders();
+	}
 
+	void UGTSetAgXPreset(const TArray<FString>& Args)
+	{
+		if (Args.Num() != 1)
+		{
+			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Usage: UGT.SetAgXPreset <0-6>"));
+			return;
+		}
 		const int32 Value = FCString::Atoi(*Args[0]);
-		const int32 MaxValue = static_cast<int32>(EGraphicsTweaksTonemapperMethod::AgX);
+		const int32 MaxValue = static_cast<int32>(EGraphicsTweaksAgXPreset::User);
 		if (Value < 0 || Value > MaxValue)
 		{
-			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetTonemapperMethod: value out of range 0..%d"), MaxValue);
+			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("UGT.SetAgXPreset: value out of range 0..%d"), MaxValue);
 			return;
 		}
-
-		CVarGraphicsTweaksTonemapperMethod.AsVariable()->Set(Value, ECVF_SetByConsole);
-		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.TonemapperMethod = %d (%s)"), Value, *TonemapperMethodName(Value));
+		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(Value, ECVF_SetByConsole);
+		UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("r.GraphicsTweaks.AgXPreset = %d (%s)"), Value, *AgXPresetName(Value));
+		UnrealGraphicsTweaks::ApplyToShaders();
 	}
 }
 
 namespace UnrealGraphicsTweaks
 {
+	void SyncCVarsFromSettings()
+	{
+		const UUnrealGraphicsTweaksSettings* Settings = GetDefault<UUnrealGraphicsTweaksSettings>();
+		if (!Settings)
+		{
+			return;
+		}
+		CVarGraphicsTweaksDiffuseMode.AsVariable()->Set(static_cast<int32>(Settings->DiffuseMode), ECVF_SetByCode);
+		CVarGraphicsTweaksAgXEnabled.AsVariable()->Set(Settings->AgXEnabled ? 1 : 0, ECVF_SetByCode);
+		CVarGraphicsTweaksAgXPreset.AsVariable()->Set(static_cast<int32>(Settings->AgXPreset), ECVF_SetByCode);
+	}
+
+	void ApplyToShaders()
+	{
+		const int32 DiffuseMode = CVarGraphicsTweaksDiffuseMode.GetValueOnAnyThread();
+		const int32 AgXEnabled = CVarGraphicsTweaksAgXEnabled.GetValueOnAnyThread();
+		const int32 AgXPreset = CVarGraphicsTweaksAgXPreset.GetValueOnAnyThread();
+
+		const UUnrealGraphicsTweaksSettings* Settings = GetDefault<UUnrealGraphicsTweaksSettings>();
+
+		const FString EngineDir = FPaths::EngineDir();
+		const FString ShadingModelsPath = FPaths::Combine(EngineDir, TEXT("Shaders/Private/ShadingModels.ush"));
+		const FString PostProcessTonemapPath = FPaths::Combine(EngineDir, TEXT("Shaders/Private/PostProcessTonemap.usf"));
+
+		bool bWroteSomething = false;
+		bool bWriteFailed = false;
+		bool bShadingModelsFound = false;
+		bool bTonemapFound = false;
+
+		// --- ShadingModels.ush : UGT_DIFFUSE_MODE ---
+		{
+			FString Content;
+			if (FFileHelper::LoadFileToString(Content, *ShadingModelsPath) && Content.Contains(TEXT("UGT_DIFFUSE_MODE")))
+			{
+				bShadingModelsFound = true;
+				if (UGTReplaceDefineValue(Content, TEXT("UGT_DIFFUSE_MODE"), FString::FromInt(DiffuseMode)))
+				{
+					if (FFileHelper::SaveStringToFile(Content, *ShadingModelsPath))
+					{
+						bWroteSomething = true;
+						UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("Wrote UGT_DIFFUSE_MODE=%d to ShadingModels.ush"), DiffuseMode);
+					}
+					else
+					{
+						bWriteFailed = true;
+						UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Could not write %s (no write access to the engine folder?). Set manually: #define UGT_DIFFUSE_MODE %d"), *ShadingModelsPath, DiffuseMode);
+					}
+				}
+			}
+		}
+
+		// --- PostProcessTonemap.usf : AgX config ---
+		{
+			FString Content;
+			if (FFileHelper::LoadFileToString(Content, *PostProcessTonemapPath) && Content.Contains(TEXT("UGT_AgXEnabled")))
+			{
+				bTonemapFound = true;
+				UGTReplaceDefineValue(Content, TEXT("UGT_AgXEnabled"), FString::FromInt(AgXEnabled));
+				UGTReplaceDefineValue(Content, TEXT("AGX_PRESET"), FString::FromInt(AgXPreset));
+				if (Settings)
+				{
+					UGTReplaceDefineValue(Content, TEXT("UGT_AgxUserSlope"), *FString::Printf(TEXT("float3(%g, %g, %g)"), Settings->AgXUserSlope.X, Settings->AgXUserSlope.Y, Settings->AgXUserSlope.Z));
+					UGTReplaceDefineValue(Content, TEXT("UGT_AgxUserOffset"), *FString::Printf(TEXT("float3(%g, %g, %g)"), Settings->AgXUserOffset.X, Settings->AgXUserOffset.Y, Settings->AgXUserOffset.Z));
+					UGTReplaceDefineValue(Content, TEXT("UGT_AgxUserPower"), *FString::Printf(TEXT("float3(%g, %g, %g)"), Settings->AgXUserPower.X, Settings->AgXUserPower.Y, Settings->AgXUserPower.Z));
+					UGTReplaceDefineValue(Content, TEXT("UGT_AgxUserSat"), *FString::Printf(TEXT("%g"), Settings->AgXUserSat));
+				}
+				if (FFileHelper::SaveStringToFile(Content, *PostProcessTonemapPath))
+				{
+					bWroteSomething = true;
+					UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("Wrote AgX config to PostProcessTonemap.usf (AgXEnabled=%d, Preset=%d)"), AgXEnabled, AgXPreset);
+				}
+				else
+				{
+					bWriteFailed = true;
+					UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Could not write %s (no write access to the engine folder?). Set manually: UGT_AgXEnabled=%d, AGX_PRESET=%d"), *PostProcessTonemapPath, AgXEnabled, AgXPreset);
+				}
+			}
+		}
+
+		// --- Warnings / guidance ---
+		if (!bShadingModelsFound || !bTonemapFound)
+		{
+			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("Engine shaders lack the UnrealGraphicsTweaks config blocks. Apply the engine patch first: Scripts\\Apply-EnginePatch.ps1"));
+		}
+		if (AgXEnabled != 0)
+		{
+			UE_LOG(LogUnrealGraphicsTweaks, Warning, TEXT("AgX is enabled: it expects Working Color Space = sRGB / Rec709 (check Project Settings if colors look wrong) and bypasses PPV color grading while active."));
+		}
+		if (bWroteSomething && !bWriteFailed)
+		{
+			UE_LOG(LogUnrealGraphicsTweaks, Display, TEXT("Shader config updated. Run \"RecompileShaders Changed\" in the console, then RESTART THE EDITOR for changes to take effect."));
+		}
+	}
+
 	void RegisterConsoleCommands()
 	{
 		IConsoleManager& ConsoleManager = IConsoleManager::Get();
 
 		ConsoleManager.RegisterConsoleCommand(
 			TEXT("UGT.Dump"),
-			TEXT("Prints the current UnrealGraphicsTweaks state (CVars + engine bridge status)."),
+			TEXT("Prints the current UnrealGraphicsTweaks state (CVars)."),
 			FConsoleCommandDelegate::CreateStatic(&UGTDump),
 			ECVF_Default);
 
 		ConsoleManager.RegisterConsoleCommand(
+			TEXT("UGT.Apply"),
+			TEXT("Writes the current UnrealGraphicsTweaks settings into the engine shaders (then recompile shaders + restart the editor)."),
+			FConsoleCommandDelegate::CreateStatic(&UGTApply),
+			ECVF_Default);
+
+		ConsoleManager.RegisterConsoleCommand(
 			TEXT("UGT.SetDiffuseMode"),
-			TEXT("Usage: UGT.SetDiffuseMode <0-8>. Sets r.GraphicsTweaks.DiffuseMode. Visual effect requires engine patches."),
+			TEXT("Usage: UGT.SetDiffuseMode <0-8>. Sets the diffuse BRDF mode and writes it into the engine shaders."),
 			FConsoleCommandWithArgsDelegate::CreateStatic(&UGTSetDiffuseMode),
 			ECVF_Default);
 
 		ConsoleManager.RegisterConsoleCommand(
-			TEXT("UGT.SetTonemapperMethod"),
-			TEXT("Usage: UGT.SetTonemapperMethod <0-2>. Sets r.GraphicsTweaks.TonemapperMethod. AgX requires engine patches."),
-			FConsoleCommandWithArgsDelegate::CreateStatic(&UGTSetTonemapperMethod),
+			TEXT("UGT.SetAgXEnabled"),
+			TEXT("Usage: UGT.SetAgXEnabled <0|1>. Enables/disables AgX and writes it into the engine shaders."),
+			FConsoleCommandWithArgsDelegate::CreateStatic(&UGTSetAgXEnabled),
+			ECVF_Default);
+
+		ConsoleManager.RegisterConsoleCommand(
+			TEXT("UGT.SetAgXPreset"),
+			TEXT("Usage: UGT.SetAgXPreset <0-6>. Sets the AgX look preset and writes it into the engine shaders."),
+			FConsoleCommandWithArgsDelegate::CreateStatic(&UGTSetAgXPreset),
 			ECVF_Default);
 	}
 
@@ -133,7 +289,9 @@ namespace UnrealGraphicsTweaks
 	{
 		IConsoleManager& ConsoleManager = IConsoleManager::Get();
 		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.Dump"));
+		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.Apply"));
 		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetDiffuseMode"));
-		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetTonemapperMethod"));
+		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetAgXEnabled"));
+		ConsoleManager.UnregisterConsoleObject(TEXT("UGT.SetAgXPreset"));
 	}
 }

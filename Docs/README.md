@@ -71,6 +71,10 @@ Scripts (run from the repo root; `Apply` needs write access to the engine instal
 C++ changes require an engine rebuild after applying; shader changes recompile automatically.
 Pass `-EnginePath <path>` to target a non-default engine install.
 
+Note: Epic marks C++ sources read-only in the Launcher install; `Apply`/`Restore` clear that
+attribute on patched files (it is not restored afterwards — a patched engine is a working dev
+engine).
+
 ## Language
 
 All documentation is written in English — the repository is public.

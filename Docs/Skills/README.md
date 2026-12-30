@@ -32,3 +32,4 @@ One file — one skill/topic. Structure:
 - [git-sha256-github.md](git-sha256-github.md) — SHA-256 vs SHA-1 when pushing to GitHub; git stderr in PowerShell (2026-12-30).
 - [ue-plugin-gotchas.md](ue-plugin-gotchas.md) — plugin discovery via junction, console variable API, developer settings mirroring (2026-12-30).
 - [powershell-scripting-gotchas.md](powershell-scripting-gotchas.md) — exit-in-try, EAP vs native stderr, git patch generation, CRLF (2026-12-30).
+- [engine-patch-workflow-gotchas.md](engine-patch-workflow-gotchas.md) — read-only C++ sources, byte-preserving edits, View UB macro generation, rebuild (2026-12-30).

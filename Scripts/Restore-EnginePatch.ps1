@@ -35,6 +35,8 @@ foreach ($file in $manifest.files) {
 	$src = Join-Path $backupDir ($file.path -replace '/', '\')
 	if (-not (Test-Path $src)) { continue }
 	$full = Resolve-UgtEngineRelativePath $engine $file.path
+	# Clear the read-only attribute (Epic marks C++ sources read-only in the Launcher install).
+	if ((Test-Path $full) -and (Get-Item $full).IsReadOnly) { (Get-Item $full).IsReadOnly = $false }
 	Copy-Item $src $full -Force
 }
 

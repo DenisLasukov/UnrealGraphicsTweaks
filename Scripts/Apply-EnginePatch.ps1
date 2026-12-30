@@ -87,6 +87,16 @@ foreach ($file in $manifest.files) {
 }
 Write-Host "Backed up pristine files to $backupDir"
 
+# --- Epic's Launcher install marks C++ sources read-only; clear the attribute on all
+# --- manifest files so git apply can write. Attributes are NOT restored afterwards
+# --- (a patched engine is a working dev engine; see Docs/skills).
+foreach ($file in $manifest.files) {
+	$full = Resolve-UgtEngineRelativePath $engine $file.path
+	if ((Test-Path $full) -and (Get-Item $full).IsReadOnly) {
+		(Get-Item $full).IsReadOnly = $false
+	}
+}
+
 # --- Apply patches in order; on failure restore backups. ---
 try {
 	foreach ($patch in $toApply) {

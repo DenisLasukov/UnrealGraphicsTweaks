@@ -9,19 +9,32 @@ DEFINE_LOG_CATEGORY(LogUnrealGraphicsTweaks);
 
 namespace
 {
+	// Bridges r.GraphicsTweaks.TonemapperMethod to the engine's r.LUT.TonemappingMethod.
+	// Fires on change only, so project/PPV settings are not clobbered at startup.
+	// AgX (2) takes effect only with the UnrealGraphicsTweaks engine patch applied.
+	void UGTBridgeTonemapperMethod(IConsoleVariable* CVar)
+	{
+		IConsoleVariable* LutCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LUT.TonemappingMethod"));
+		if (LutCVar && (LutCVar->GetFlags() & ECVF_ReadOnly) == 0)
+		{
+			LutCVar->Set(CVar->GetInt(), ECVF_SetByCode);
+		}
+	}
+
 	TAutoConsoleVariable<int32> CVarGraphicsTweaksDiffuseMode(
 		TEXT("r.GraphicsTweaks.DiffuseMode"),
 		0,
 		TEXT("Diffuse BRDF mode (UnrealGraphicsTweaks).\n")
 		TEXT(" 0=EngineDefault 1=Lambert 2=Burley 3=OrenNayar 4=OrenNayarGotanda2012 5=Gotanda2014 6=EON2025 7=Chan2018 8=Chan2018Practical\n")
-		TEXT("Phase 1: settings/CVar mirror only; visual effect requires engine patches (see RFC 0001)."),
+		TEXT("Affects the Default Lit shading model; requires the UnrealGraphicsTweaks engine patch (see RFC 0001)."),
 		ECVF_Default);
 
 	TAutoConsoleVariable<int32> CVarGraphicsTweaksTonemapperMethod(
 		TEXT("r.GraphicsTweaks.TonemapperMethod"),
 		0,
 		TEXT("Tonemapper method (UnrealGraphicsTweaks): 0=Filmic 1=StandardACES 2=AgX.\n")
-		TEXT("Filmic/StandardACES bridge to the engine r.LUT.TonemappingMethod; AgX requires engine patches."),
+		TEXT("Bridged to the engine r.LUT.TonemappingMethod on change; AgX requires the engine patch."),
+		FConsoleVariableDelegate::CreateStatic(&UGTBridgeTonemapperMethod),
 		ECVF_Default);
 
 	FString DiffuseModeName(int32 Value)

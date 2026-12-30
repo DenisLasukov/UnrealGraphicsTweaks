@@ -1,0 +1,376 @@
+diff --git a/Engine/Shaders/Private/BRDF.ush b/Engine/Shaders/Private/BRDF.ush
+index 59b8a9c..5625d10 100644
+--- a/Engine/Shaders/Private/BRDF.ush
++++ b/Engine/Shaders/Private/BRDF.ush
+@@ -232,6 +232,79 @@ float3 Diffuse_EON( float3 DiffuseColor, float Roughness, float NoV, float NoL,
+ 	return Rho * (f_ss + Rho * f_ms) * (1.0 / PI);
+ }
+ 
++// ==== UnrealGraphicsTweaks begin ====
++// Additional diffuse BRDFs for the mode dispatcher (ShadingModels.ush::UGT_EvaluateDiffuse).
++// See Docs/rnd/2026-12-30-ue58-engine-research.md (Chan 2018 original vs Epic comparison).
++
++// [Oren-Nayar 1994, "Generalization of the Lambertian Model and Implications for Machine Vision"]
++// Classic formulation (reference: open-shaders BRDF.hlsli), scalar-friendly form for UE BRDF signatures.
++float3 Diffuse_OrenNayar_Classic( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH )
++{
++	float a = Roughness * Roughness * 0.25;
++	float A = 1.0 - 0.5 * ( a / ( a + 0.33 ) );
++	float B = 0.45 * ( a / ( a + 0.09 ) );
++
++	float VoL = 2.0 * VoH * VoH - 1.0;			// dot(V, L) via double-angle identity
++	float Cosri = VoL - NoV * NoL;				// dot(V - N*NoV, L - N*NoL)
++	float SinV = sqrt( saturate( 1.0 - NoV * NoV ) );
++	float SinL = sqrt( saturate( 1.0 - NoL * NoL ) );
++
++	float Gamma = Cosri / max( SinV * SinL, 1e-4 );
++	float C = SinV * SinL / ( 1e-4 + max( NoV, NoL ) );
++
++	return DiffuseColor * ( 1.0 / PI ) * ( A + B * max( 0.0, Gamma ) * C );
++}
++
++// [Chan 2018, "Material Advances in Call of Duty: WWII"] - original formulation
++// (reference: open-shaders BRDF.hlsli Diffuse_Chan; SIGGRAPH 2018 course slides).
++float3 Diffuse_Chan2018_Original( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH )
++{
++	float a = Roughness * Roughness;
++	float a2 = a * a;
++	float g = saturate( ( 1.0 / 18.0 ) * log2( 2 * rcp( a2 ) - 1 ) );
++
++	float F0 = VoH + pow( 1 - VoH, 5 );
++	float FdV = 1 - 0.75 * pow( 1 - NoV, 5 );
++	float FdL = 1 - 0.75 * pow( 1 - NoL, 5 );
++
++	float Fd = lerp( F0, FdV * FdL, saturate( 2.2 * g - 0.5 ) );
++
++	float Fb = ( ( 34.5 * g - 59 ) * g + 24.5 ) * VoH * exp2( -max( 73.2 * g - 21.2, 8.9 ) * sqrt( NoH ) );
++
++	return DiffuseColor * ( 1.0 / PI ) * ( Fd + Fb );
++}
++
++// [Chan 2018, "Material Advances in Call of Duty: WWII"] - Epic's practical adaptation.
++// Extracted verbatim from the ROUGH_DIFFUSE_BRDF_VERSION #else branch of Diffuse_GGX_Rough()
++// (UnrealGraphicsTweaks) so the mode dispatcher can call it directly.
++float3 Diffuse_Chan2018_Practical( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
++{
++	float a2 = Pow4( Roughness );
++	// a2 = 2 / ( 1 + exp2( 18 * g )
++	float g = saturate( ( 1.0 / 18.0 ) * log2( 2 * rcpFast( a2 ) - 1 ) );
++
++	float F0 = VoH + Pow5( 1 - VoH );
++	float FdV = 1 - 0.75 * Pow5( 1 - NoV );
++	float FdL = 1 - 0.75 * Pow5( 1 - NoL );
++
++	// Rough (F0) to smooth (FdV * FdL) response interpolation
++	float Fd = lerp( F0, FdV * FdL, saturate( 2.2 * g - 0.5 ) );
++
++	// Retro reflectivity contribution.
++	float Fb = ( ( 34.5 * g - 59 ) * g + 24.5 ) * VoH * exp2( -max( 73.2 * g - 21.2, 8.9 ) * sqrtFast( NoH ) );
++	// It fades out when lights become area lights in order to avoid visual artefacts.
++	Fb *= RetroReflectivityWeight;
++
++	float Lobe = ( 1 / PI ) * ( Fd + Fb );
++
++	// Clamp the lobe to 1 for practical benefits at high roughness
++	// (bright edges with normal maps, furnace test - see the original branch comment).
++	Lobe = min( 1.0, Lobe );
++
++	return DiffuseColor * Lobe;
++}
++// ==== UnrealGraphicsTweaks end ====
++
+ #define ROUGH_DIFFUSE_BRDF_VERSION 3
+ // This models a rough surface that has a GGX NDF where each microfacet has a lambertian response. Various models have been proposed
+ // to try and approximate this behavior.
+@@ -263,32 +336,9 @@ float3 Diffuse_GGX_Rough( float3 DiffuseColor, float Roughness, float NoV, float
+ 	return (1 / PI) * DiffuseColor * (DiffuseSS + DiffuseMS);
+ #else
+ 	// [ Chan 2018, "Material Advances in Call of Duty: WWII" ]
+-	// It has been extended here to fade out retro reflectivity contribution from area light in order to avoid visual artefacts.
+-	float a2 = Pow4(Roughness);
+-	// a2 = 2 / ( 1 + exp2( 18 * g )
+-	float g = saturate( (1.0 / 18.0) * log2( 2 * rcpFast(a2) - 1 ) );
+-
+-	float F0 = VoH + Pow5( 1 - VoH );
+-	float FdV = 1 - 0.75 * Pow5( 1 - NoV );
+-	float FdL = 1 - 0.75 * Pow5( 1 - NoL );
+-
+-	// Rough (F0) to smooth (FdV * FdL) response interpolation
+-	float Fd = lerp( F0, FdV * FdL, saturate( 2.2 * g - 0.5 ) );
+-
+-	// Retro reflectivity contribution.
+-	float Fb = ( (34.5 * g - 59 ) * g + 24.5 ) * VoH * exp2( -max( 73.2 * g - 21.2, 8.9 ) * sqrtFast( NoH ) );
+-	// It fades out when lights become area lights in order to avoid visual artefacts.
+-	Fb *= RetroReflectivityWeight;
+-
+-	float Lobe = (1 / PI) * (Fd + Fb);
+-
+-	// We clamp the BRDF lobe value to an arbitrary value of 1 to get some practical benefits at high roughness:
+-	// - This is to avoid too bright edges when using normal map on a mesh and the local bases, L, N and V ends up in an top emisphere setup.
+-	// - This maintains the full proper rough look of a sphere when not using normal maps.
+-	// - This also fixes the furnace test returning too much energy at the edge of a mesh.
+-	Lobe = min(1.0, Lobe);
+-
+-	return DiffuseColor * Lobe;
++	// UnrealGraphicsTweaks: body moved verbatim to Diffuse_Chan2018_Practical() above so the
++	// mode dispatcher can call it directly.
++	return Diffuse_Chan2018_Practical( DiffuseColor, Roughness, NoV, NoL, VoH, NoH, RetroReflectivityWeight );
+ #endif
+ }
+ 
+diff --git a/Engine/Shaders/Private/PostProcessCombineLUTs.usf b/Engine/Shaders/Private/PostProcessCombineLUTs.usf
+index 2b624a0..9f9dfa9 100644
+--- a/Engine/Shaders/Private/PostProcessCombineLUTs.usf
++++ b/Engine/Shaders/Private/PostProcessCombineLUTs.usf
+@@ -334,6 +334,14 @@ float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Outpu
+ 	{
+ 		OutputGamutColor = ApplyInvEOTF(OutputGamutColor, InvEOTF);
+ 	}
++#elif TONEMAPPING_METHOD == TONEMAPPING_METHOD_AgX
++	// ==== UnrealGraphicsTweaks: AgX view transform (v1) ====
++	// UGT_AgX works in AP1 space; convert to the output gamut and apply the inverse EOTF
++	// (mirrors the Filmic branch). v1 limitation: no inner-LUT PQ remap for HDR displays -
++	// HDR AgX needs visual tuning in a later iteration.
++	float3 AgxColor = UGT_AgX(ColorAP1);
++	float3 OutputGamutColor = mul( AP1_2_Output, AgxColor );
++	OutputGamutColor = ApplyInvEOTF(OutputGamutColor, InvEOTF);
+ #else
+ #error Unknown TONEMAPPING_METHOD
+ #endif
+diff --git a/Engine/Shaders/Private/ShadingModels.ush b/Engine/Shaders/Private/ShadingModels.ush
+index c50f26f..0b3d222 100644
+--- a/Engine/Shaders/Private/ShadingModels.ush
++++ b/Engine/Shaders/Private/ShadingModels.ush
+@@ -208,6 +208,61 @@ half3 DualSpecularGGX(half AverageRoughness, half Lobe0Roughness, half Lobe1Roug
+ 	return (D * Vis) * F;
+ }
+ 
++// ==== UnrealGraphicsTweaks begin ====
++// Diffuse BRDF mode dispatcher (UnrealGraphicsTweaks, see Docs/rfc/0001-plugin-design.md).
++//
++// UGT_DIFFUSE_MODE: compile-time mode selector (0 = engine default behaviour;
++//   1=Lambert 2=Burley 3=OrenNayar(1994) 4=OrenNayar(Gotanda2012) 5=Gotanda2014
++//   6=EON2025 7=Chan2018(original) 8=Chan2018(practical)).
++// UGT_RUNTIME_DIFFUSE (engine patch; dev/test builds only): when 1, the mode comes from
++//   View.UnrealGraphicsTweaksDiffuseMode (plumbed from the r.GraphicsTweaks.DiffuseMode CVar
++//   registered by the plugin) and switches at runtime; shipping builds keep the compile-time
++//   path (single BRDF path in the shader, zero runtime cost).
++#ifndef UGT_DIFFUSE_MODE
++	#define UGT_DIFFUSE_MODE 0
++#endif
++
++float3 UGT_EvaluateDiffuse( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
++{
++#if UGT_RUNTIME_DIFFUSE
++	const uint UGTMode = View.UnrealGraphicsTweaksDiffuseMode;
++	switch ( UGTMode )
++	{
++	case 1: return Diffuse_Lambert( DiffuseColor );
++	case 2: return Diffuse_Burley( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 3: return Diffuse_OrenNayar_Classic( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 4: return Diffuse_OrenNayar( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 5: return Diffuse_Gotanda( DiffuseColor, Roughness, NoV, NoL, VoH );
++	case 6: { const float VoL = 2.0 * VoH * VoH - 1.0; return Diffuse_EON( DiffuseColor, Roughness, NoV, NoL, VoL ); }
++	case 7: return Diffuse_Chan2018_Original( DiffuseColor, Roughness, NoV, NoL, VoH, NoH );
++	case 8: return Diffuse_Chan2018_Practical( DiffuseColor, Roughness, NoV, NoL, VoH, NoH, RetroReflectivityWeight );
++	default: break;
++	}
++#else
++	#if UGT_DIFFUSE_MODE == 1
++	return Diffuse_Lambert( DiffuseColor );
++	#elif UGT_DIFFUSE_MODE == 2
++	return Diffuse_Burley( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 3
++	return Diffuse_OrenNayar_Classic( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 4
++	return Diffuse_OrenNayar( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 5
++	return Diffuse_Gotanda( DiffuseColor, Roughness, NoV, NoL, VoH );
++	#elif UGT_DIFFUSE_MODE == 6
++	{ const float VoL = 2.0 * VoH * VoH - 1.0; return Diffuse_EON( DiffuseColor, Roughness, NoV, NoL, VoL ); }
++	#elif UGT_DIFFUSE_MODE == 7
++	return Diffuse_Chan2018_Original( DiffuseColor, Roughness, NoV, NoL, VoH, NoH );
++	#elif UGT_DIFFUSE_MODE == 8
++	return Diffuse_Chan2018_Practical( DiffuseColor, Roughness, NoV, NoL, VoH, NoH, RetroReflectivityWeight );
++	#endif
++#endif
++
++	// Unreachable for the guarded caller; safe fallback.
++	return Diffuse_Lambert( DiffuseColor );
++}
++// ==== UnrealGraphicsTweaks end ====
++
+ // UE_DEPRECATED 5.7 - Deprecated by Substrate
+ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
+ {
+@@ -251,14 +306,31 @@ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLig
+ 
+ 		Context.NoV = saturate(abs( Context.NoV ) + 1e-5);
+ 
++		// ==== UnrealGraphicsTweaks begin ====
++		// Mode != 0 routes through the UGT dispatcher; mode 0 keeps the engine behaviour
++		// (including the MATERIAL_ROUGHDIFFUSE interaction) untouched.
++#if UGT_RUNTIME_DIFFUSE
++		const uint UGTMode = View.UnrealGraphicsTweaksDiffuseMode;
++#else
++		const uint UGTMode = UGT_DIFFUSE_MODE;
++#endif
++		BRANCH
++		if (UGTMode != 0)
++		{
++			Lighting.Diffuse = UGT_EvaluateDiffuse(GBuffer.DiffuseColor, GBuffer.Roughness, NoV, AreaLight.NoL, VoH, NoH, GetAreaLightDiffuseMicroReflWeight(AreaLight));
++		}
++		else
++		{
+ #if MATERIAL_ROUGHDIFFUSE
+-		// Diffuse model with roughness == specular roughness. This is not necessarily a good model of reality because it assumes microfacets with lambertian response.
+-		// The limit behavior of SSS as the mean free path gets small behaves differently, but this is a start.
+-		// Also we cannot use the morphed context maximising NoH as this is causing visual artefact when interpolating rough/smooth diffuse response. (SUBSTRATE_TODO: Check this again with latest rough diffuse model)
+-		Lighting.Diffuse = Diffuse_GGX_Rough(GBuffer.DiffuseColor, GBuffer.Roughness, NoV, AreaLight.NoL, VoH, NoH, GetAreaLightDiffuseMicroReflWeight(AreaLight));
++			// Diffuse model with roughness == specular roughness. This is not necessarily a good model of reality because it assumes microfacets with lambertian response.
++			// The limit behavior of SSS as the mean free path gets small behaves differently, but this is a start.
++			// Also we cannot use the morphed context maximising NoH as this is causing visual artefact when interpolating rough/smooth diffuse response. (SUBSTRATE_TODO: Check this again with latest rough diffuse model)
++			Lighting.Diffuse = Diffuse_GGX_Rough(GBuffer.DiffuseColor, GBuffer.Roughness, NoV, AreaLight.NoL, VoH, NoH, GetAreaLightDiffuseMicroReflWeight(AreaLight));
+ #else
+-		Lighting.Diffuse = Diffuse_Lambert(GBuffer.DiffuseColor);
++			Lighting.Diffuse = Diffuse_Lambert(GBuffer.DiffuseColor);
+ #endif
++		}
++		// ==== UnrealGraphicsTweaks end ====
+ 		Lighting.Diffuse *= AreaLight.FalloffColor * (AreaLight.Falloff * AreaLight.NoL);
+ 
+ 		BRANCH
+diff --git a/Engine/Shaders/Private/TonemapCommon.ush b/Engine/Shaders/Private/TonemapCommon.ush
+index e37a6e8..2fd9c02 100644
+--- a/Engine/Shaders/Private/TonemapCommon.ush
++++ b/Engine/Shaders/Private/TonemapCommon.ush
+@@ -22,6 +22,8 @@
+ /** Values of output device (matching C++'s ETonemappingMethod) */
+ #define TONEMAPPING_METHOD_Filmic 0
+ #define TONEMAPPING_METHOD_ACES 1
++// UnrealGraphicsTweaks: AgX (requires the engine patch; matches the patched C++ enum value).
++#define TONEMAPPING_METHOD_AgX 2
+ 
+ /** Values of output device (matching C++'s EDisplayOutputFormat) */
+ #define TONEMAPPER_OUTPUT_sRGB 0
+@@ -643,3 +645,50 @@ float3 SimpleReinhardToneMap(float3 LinearColor)
+ {
+ 	return LinearColor / (1.0f + LinearColor);
+ }
++
++// ==== UnrealGraphicsTweaks begin ====
++// AgX view transform (v1). Based on T. Mansanc's AgX (https://github.com/sobotka/AgX) and
++// MIT-licensed community HLSL implementations (Missing Deadlines / nxrighthere gist), adapted
++// to UE shader conventions:
++// - mul(matrix, vector) ordering;
++// - epsilon clamp before log2 (AP1 can go slightly negative -> -inf/NaN otherwise);
++// - the input is already AP1 (the gist's input matrix is skipped: AgX operates in AP1 space);
++// - output is display-referred AP1; the caller converts to the output gamut.
++// NOTE (v1): MinEv/MaxEv use the gist's UE-adjusted values; the HDR path in
++// PostProcessCombineLUTs.usf skips the inner-LUT PQ remap - HDR AgX needs visual tuning
++// in a later iteration.
++
++float3 UGT_AgxDefaultContrastApprox(float3 x)
++{
++	const float3 x2 = x * x;
++	const float3 x4 = x2 * x2;
++
++	return + 15.5 * x4 * x2
++		   - 40.14 * x4 * x
++		   + 31.96 * x4
++		   - 6.868 * x2 * x
++		   + 0.4298 * x2
++		   + 0.1191 * x
++		   - 0.00232;
++}
++
++// Input: scene-referred AP1 linear. Output: display-referred AP1 linear.
++float3 UGT_AgX(float3 ColorAP1)
++{
++	// AgX log2 range adjusted for UE's zero-exposure-compensation pipeline (gist defaults).
++	const float UGT_AgxMinEv = -12.47393;
++	const float UGT_AgxMaxEv = 0.526069;
++
++	// Log2 encoding (epsilon clamp: AP1 can go slightly negative).
++	float3 Val = max(ColorAP1, 1e-6);
++	Val = log2(Val);
++	Val = clamp(Val, UGT_AgxMinEv, UGT_AgxMaxEv);
++	Val = (Val - UGT_AgxMinEv) / (UGT_AgxMaxEv - UGT_AgxMinEv);
++
++	// Sigmoid approximation (AgX default look).
++	Val = UGT_AgxDefaultContrastApprox(Val);
++
++	// v1: no outset matrix (stay in AP1); the caller converts to the output gamut.
++	return max(Val, 0.0);
++}
++// ==== UnrealGraphicsTweaks end ====
+diff --git a/Engine/Source/Runtime/Engine/Classes/Engine/Scene.h b/Engine/Source/Runtime/Engine/Classes/Engine/Scene.h
+index 4f0acf8..e900df8 100644
+--- a/Engine/Source/Runtime/Engine/Classes/Engine/Scene.h
++++ b/Engine/Source/Runtime/Engine/Classes/Engine/Scene.h
+@@ -75,6 +75,7 @@ enum class ETonemappingMethod : uint8
+ {
+ 	Filmic UMETA(DisplayName = "Filmic"),
+ 	StandardACES UMETA(DisplayName = "Standard ACES", ToolTip = "Film settings do not apply to this method."),
++	AgX UMETA(DisplayName = "AgX", ToolTip = "AgX view transform; provided by the UnrealGraphicsTweaks engine patch."),
+ 	MAX,
+ };
+ 
+diff --git a/Engine/Source/Runtime/Engine/Private/ShaderCompiler/ShaderCompiler.cpp b/Engine/Source/Runtime/Engine/Private/ShaderCompiler/ShaderCompiler.cpp
+index 30e7828..746b552 100644
+--- a/Engine/Source/Runtime/Engine/Private/ShaderCompiler/ShaderCompiler.cpp
++++ b/Engine/Source/Runtime/Engine/Private/ShaderCompiler/ShaderCompiler.cpp
+@@ -4171,6 +4171,17 @@ void GlobalBeginCompileShader(
+ 		SET_SHADER_DEFINE(Input.Environment, MATERIAL_ROUGHDIFFUSE, (bSubstrate ? bSubstrateRoughDiffuse : bMaterialRoughDiffuse) ? 1 : 0);
+ 	}
+ 
++	// UnrealGraphicsTweaks: enable the runtime diffuse-mode uniform path
++	// (View.UnrealGraphicsTweaksDiffuseMode) in dev/test builds. Shipping builds keep the
++	// compile-time UGT_DIFFUSE_MODE path (zero runtime cost).
++	{
++#if !UE_BUILD_SHIPPING
++		SET_SHADER_DEFINE(Input.Environment, UGT_RUNTIME_DIFFUSE, 1);
++#else
++		SET_SHADER_DEFINE(Input.Environment, UGT_RUNTIME_DIFFUSE, 0);
++#endif
++	}
++
+ 	{
+ 		const bool bLumenSupported = DoesProjectSupportLumenGI((EShaderPlatform)Target.Platform);
+ 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_LUMEN, bLumenSupported ? 1 : 0);
+diff --git a/Engine/Source/Runtime/Engine/Public/SceneView.h b/Engine/Source/Runtime/Engine/Public/SceneView.h
+index 9d67661..c93aa5e 100644
+--- a/Engine/Source/Runtime/Engine/Public/SceneView.h
++++ b/Engine/Source/Runtime/Engine/Public/SceneView.h
+@@ -959,6 +959,8 @@ enum ETranslucencyVolumeCascade
+ 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(float, ProjectionDepthThicknessScale) \
+ 	VIEW_UNIFORM_BUFFER_MEMBER(float, PreExposure) \
+ 	VIEW_UNIFORM_BUFFER_MEMBER(float, OneOverPreExposure) \
++	/* UnrealGraphicsTweaks: runtime diffuse BRDF mode (r.GraphicsTweaks.DiffuseMode; 0 = engine default). */ \
++	VIEW_UNIFORM_BUFFER_MEMBER(uint32, UnrealGraphicsTweaksDiffuseMode) \
+ 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector4f, DiffuseOverrideParameter, EShaderPrecisionModifier::Half) \
+ 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector4f, SpecularOverrideParameter, EShaderPrecisionModifier::Half) \
+ 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector4f, NormalOverrideParameter, EShaderPrecisionModifier::Half) \
+diff --git a/Engine/Source/Runtime/Renderer/Private/SceneRendering.cpp b/Engine/Source/Runtime/Renderer/Private/SceneRendering.cpp
+index fe4f657..e0a9129 100644
+--- a/Engine/Source/Runtime/Renderer/Private/SceneRendering.cpp
++++ b/Engine/Source/Runtime/Renderer/Private/SceneRendering.cpp
+@@ -1957,6 +1957,18 @@ void FViewInfo::SetupUniformBufferParameters(
+ 	ViewUniformShaderParameters.PreExposure = PreExposure;
+ 	ViewUniformShaderParameters.OneOverPreExposure = 1.f / PreExposure;
+ 
++	// UnrealGraphicsTweaks: runtime diffuse BRDF mode. The CVar is registered by the plugin
++	// module (r.GraphicsTweaks.DiffuseMode); looked up by name to avoid an engine->plugin
++	// dependency. Missing plugin => 0 (engine default behaviour).
++	{
++		static IConsoleVariable* UGTDiffuseModeCVar = nullptr;
++		if (!UGTDiffuseModeCVar)
++		{
++			UGTDiffuseModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GraphicsTweaks.DiffuseMode"));
++		}
++		ViewUniformShaderParameters.UnrealGraphicsTweaksDiffuseMode = UGTDiffuseModeCVar ? static_cast<uint32>(UGTDiffuseModeCVar->GetInt()) : 0u;
++	}
++
+ 	ViewUniformShaderParameters.DepthOfFieldFocalDistance = FinalPostProcessSettings.DepthOfFieldFocalDistance;
+ 	ViewUniformShaderParameters.DepthOfFieldSensorWidth = FinalPostProcessSettings.DepthOfFieldSensorWidth;
+ 	ViewUniformShaderParameters.DepthOfFieldFocalRegion = FinalPostProcessSettings.DepthOfFieldFocalRegion;

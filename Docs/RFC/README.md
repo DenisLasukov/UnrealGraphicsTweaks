@@ -1,27 +1,27 @@
 # RFC (Request for Comments)
 
-Здесь хранятся предложения по дизайну и реализации функционала плагина.
+Design and implementation proposals for the plugin live here.
 
-## Процесс
+## Process
 
-1. Автор создаёт файл `NNNN-nazvanie.md` (следующий свободный номер).
-2. RFC обсуждается и проходит ревью.
-3. После одобрения статус меняется на `Accepted`; отклонённые — на `Rejected`.
-4. Если решение затрагивает архитектуру — по итогам фиксируется отдельный ADR в `../adr/`.
+1. The author creates a file `NNNN-name.md` (next free number).
+2. The RFC is discussed and reviewed.
+3. Once approved, the status changes to `Accepted`; rejected ones become `Rejected`.
+4. If the decision affects architecture, record a separate ADR in `../adr/` as an outcome.
 
-## Шаблон RFC
+## RFC template
 
 ```markdown
-# RFC NNNN: <краткое название>
+# RFC NNNN: <short title>
 
-- Статус: Draft | In Review | Accepted | Rejected
-- Дата: YYYY-MM-DD
+- Status: Draft | In Review | Accepted | Rejected
+- Date: YYYY-MM-DD
 
-## Motivation (зачем это нужно)
+## Motivation (why this is needed)
 
-## Detailed design (как это будет работать)
+## Detailed design (how it will work)
 
-## Alternatives considered (рассмотренные альтернативы)
+## Alternatives considered
 
-## Unresolved questions (открытые вопросы)
+## Unresolved questions
 ```

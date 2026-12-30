@@ -1,18 +1,41 @@
-# Документация проекта UnrealGraphicsTweaks
+# UnrealGraphicsTweaks Documentation
 
-Плагин для Unreal Engine 5.8:
+A plugin for Unreal Engine 5.8:
 
-1. Настройки diffuse lighting mode — переключение между Lambert, Oren-Nayar и Chan (2018).
-2. Переключение тонмаппера — от дефолтного к AgX и другим тонамэппингам.
+1. Diffuse lighting mode settings — switching between Lambert, Oren-Nayar, Chan (2018) and other BRDFs.
+2. Tonemapper switching — from the default one to AgX and other tone mappers.
 
-## Структура
+## Structure
 
-- [`rfc/`](rfc/) — RFC (Request for Comments): крупные предложения по дизайну и реализации.
-- [`adr/`](adr/) — ADR (Architecture Decision Records): зафиксированные архитектурные решения.
+- [`rfc/`](rfc/) — RFCs (Request for Comments): major design and implementation proposals.
+- [`adr/`](adr/) — ADRs (Architecture Decision Records): recorded architectural decisions.
+- [`rnd/`](rnd/) — research notes: engine internals, references, comparisons.
+- [`skills/`](skills/) — practical know-how accumulated during the project: patterns, gotchas, checklists.
 
-## Формат именование файлов
+## File naming
 
-- RFC: `NNNN-kratkoe-nazvanie.md` (например, `0001-diffuse-lighting-modes.md`)
-- ADR: `NNNN-kratkoe-nazvanie.md` (например, `0001-sozdanie-cherez-plugin.md`)
+- RFC: `NNNN-short-name.md` (e.g. `0001-plugin-design.md`)
+- ADR: `NNNN-short-name.md` (e.g. `0001-engine-patch-strategy.md`)
 
-Номера идут последовательно внутри каждой папки.
+Numbers are sequential within each folder.
+
+## Planned repository layout
+
+```
+UnrealGraphicsTweaks/
+├── Docs/                          # this documentation
+├── EnginePatches/
+│   └── 5.8/                       # engine patches per supported version
+├── Plugins/
+│   └── UnrealGraphicsTweaks/
+│       ├── UnrealGraphicsTweaks.uplugin
+│       └── Source/
+│           ├── UnrealGraphicsTweaks/        # Runtime: CVars, settings, logic
+│           └── UnrealGraphicsTweaksEditor/  # Editor: UI, toolbar
+├── Scripts/                       # apply / verify / restore engine patches
+└── TestProject/                   # optional test .uproject
+```
+
+## Language
+
+All documentation is written in English — the repository is public.

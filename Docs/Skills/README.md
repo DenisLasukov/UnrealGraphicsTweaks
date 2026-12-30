@@ -1,34 +1,32 @@
-# Skills — набитые шишки
+# Skills — hard-won knowledge
 
-Тетрадь практического знания, которая накапливается при работе над проектом: как здесь
-реально делать вещи — паттерны, грабли, чек-листы. Не путать с:
+A notebook of practical knowledge accumulated while working on the project: how things are
+actually done here — patterns, gotchas, checklists. Not to be confused with:
 
-- `docs/wiki/features/` — паспорта систем (что это, как устроено);
-- `docs/adr/`, `docs/decisions.md` — архитектурные решения;
-- `docs/rfc/` — проекты и дизайн.
+- `Docs/rfc/` — design proposals;
+- `Docs/adr/` — architectural decisions;
+- `Docs/rnd/` — research notes.
 
-Здесь — слой «как делать руками»: выжимка из реальной работы, а не справка об архитектуре.
+This is the "how to do it by hand" layer: a distillate of real work, not architecture reference.
 
-## Формат
+## Format
 
-Один файл — один навык/тема. Структура:
+One file — one skill/topic. Structure:
 
-1. **Назначение** — когда нужен навык.
-2. **Минимум** — минимальный рабочий пример/паттерн (код: идентификаторы английские,
-   комментарии русские).
-3. **Набитые шишки** — нумерованный список грабель: что ломается, почему, как избежать.
-4. **Ссылки** — код, документы, тесты.
+1. **Purpose** — when the skill is needed.
+2. **Minimum** — the smallest working example/pattern (code: identifiers and comments in English).
+3. **Gotchas** — numbered list of pitfalls: what breaks, why, how to avoid.
+4. **Links** — code, docs, tests.
 
-## Правила
+## Rules
 
-- Писать скил, когда наступил на грабли или закончил нетривиальную операцию —
-  не «на всякий случай».
-- Держать минимально: чек-лист и пример, без пересказа теории.
-- Не дублировать wiki/features и ADR: здесь практический слой, там справочный.
-- Обновлять скил при новых шишках (помечать дату добавления).
-- Имена файлов — kebab-case lowercase.
+- Write a skill when you hit a pitfall or finish a non-trivial operation — not "just in case".
+- Keep it minimal: checklist and example, no theory retelling.
+- Don't duplicate RFCs and ADRs: this is the practical layer, those are reference.
+- Update the skill when new pitfalls appear (mark the date added).
+- File names — kebab-case lowercase.
 
-## Указатель
+## Index
 
-- [ecs-systems.md](ecs-systems.md) — как писать систему в `se::ecs` (2026-12-22).
-- [git-sha256-github.md](git-sha256-github.md) — SHA-256 vs SHA-1 при пуше на GitHub; stderr git в PowerShell (2026-12-30).
+- [ecs-systems.md](ecs-systems.md) — how to write a system in `se::ecs` (2026-12-22).
+- [git-sha256-github.md](git-sha256-github.md) — SHA-256 vs SHA-1 when pushing to GitHub; git stderr in PowerShell (2026-12-30).

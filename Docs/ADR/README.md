@@ -1,25 +1,25 @@
 # ADR (Architecture Decision Records)
 
-Здесь хранятся зафиксированные архитектурные решения проекта.
+Recorded architectural decisions for the project live here.
 
-## Процесс
+## Process
 
-1. Решение фиксируется в файле `NNNN-nazvanie.md` (следующий свободный номер).
-2. ADR не изменяется после принятия — если решение меняется, создаётся новый ADR,
-   а старый помечается как `Superseded by ADR NNNN`.
-3. Статусы: `Proposed` | `Accepted` | `Deprecated` | `Superseded`.
+1. A decision is recorded in a file `NNNN-name.md` (next free number).
+2. An accepted ADR is not modified — if a decision changes, create a new ADR and
+   mark the old one as `Superseded by ADR NNNN`.
+3. Statuses: `Proposed` | `Accepted` | `Deprecated` | `Superseded`.
 
-## Шаблон ADR
+## ADR template
 
 ```markdown
-# ADR NNNN: <краткое название решения>
+# ADR NNNN: <short title of the decision>
 
-- Статус: Proposed | Accepted | ...
-- Дата: YYYY-MM-DD
+- Status: Proposed | Accepted | ...
+- Date: YYYY-MM-DD
 
-## Context (какая задача / ограничение)
+## Context (the problem / constraints)
 
-## Decision (что решили сделать)
+## Decision (what was decided)
 
-## Consequences (последствия: плюсы, минусы, риски)
+## Consequences (pros, cons, risks)
 ```

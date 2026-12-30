@@ -1,25 +1,27 @@
-# git SHA-256 и GitHub (2026-12-30)
+# git SHA-256 and GitHub (2026-12-30)
 
-## Назначение
-Когда репозиторий не пушится на GitHub и падает с ошибкой про hash algorithm,
-или когда нужно явно выбрать формат хешей при создании репозитория.
+## Purpose
 
-## Минимум
-GitHub-репозиторий может быть создан в формате SHA-256 (опция при создании репо).
-Тогда в него принимаются только SHA-256-репозитории:
+When a repository fails to push to GitHub with a hash algorithm error, or when you need to
+explicitly choose the hash format at repository creation time.
+
+## Minimum
+
+A GitHub repository can be created in SHA-256 object format (an option at repo creation).
+In that case only SHA-256 repositories are accepted by it:
 
 ```powershell
 git init -b main --object-format=sha256
 ```
 
-SHA-1-репозиторий (обычный `git init` на этой машине по умолчанию даёт SHA-1) будет
-отклонён с ошибкой:
+An SHA-1 repository (plain `git init` on this machine defaults to SHA-1) will be rejected
+with:
 
 ```
 fatal: the receiving end does not support this repository's hash algorithm
 ```
 
-Если репо уже создан не в том формате и ещё не запушен — пересоздать:
+If the repo was already created in the wrong format and nothing was pushed yet — recreate it:
 
 ```powershell
 Remove-Item -Recurse -Force .git
@@ -29,25 +31,27 @@ git remote add origin <url>
 git push -u origin main
 ```
 
-Проверка фактического формата (команда `git rev-parse --object-format` НЕ существует):
+Checking the actual format (`git rev-parse --object-format` does NOT exist):
 
 ```powershell
 (git rev-parse HEAD).Length   # 40 = SHA-1, 64 = SHA-256
 ```
 
-## Набитые шишки
-1. Текст ошибки не говорит, какой формат у какой стороны. Сначала проверь длину хеша
-   локального репо, потом сравни с опциями удалённого репозитория.
-2. В PowerShell 5.1 git пишет служебные сообщения в stderr, и PS оборачивает это в
-   `NativeCommandError` с exit code 1, даже когда всё успешно. Признак успеха —
-   строка `* [new branch] ...` в выводе, а не код возврата.
-3. Формат хешей — свойство конкретного репозитория, а не аккаунта: старые SHA-1-репо
-   (например, SpaceSurvival) продолжают пушиться в GitHub как обычно.
-4. `git init --object-format=sha1` после SHA-256-репо молча меняет формат, но если
-   удалённый репозиторий — SHA-256, пуш всё равно упадёт: формат должен совпадать
-   с удалённым, а не быть «дефолтным».
+## Gotchas
 
-## Ссылки
-- Реальный случай 2026-12-30: репо HolyOtterX/UnrealGraphicsTweaks создан с SHA-256;
-  два пуша из локального SHA-1-репо упали, третий — из SHA-256-репо — успешен.
-- Коммит `fcb29e7` в `origin/main`.
+1. The error message doesn't say which side has which format. First check the local repo's
+   hash length, then compare with the remote repo's creation options.
+2. In PowerShell 5.1 git writes service messages to stderr, and PS wraps them into
+   `NativeCommandError` with exit code 1 even when everything succeeded. The success sign is
+   the `* [new branch] ...` line in the output, not the exit code.
+3. The hash format is a property of a specific repository, not of the account: old SHA-1 repos
+   (e.g. SpaceSurvival) keep pushing to GitHub as usual.
+4. `git init --object-format=sha1` after a SHA-256 repo silently changes the format, but if
+   the remote repo is SHA-256 the push will still fail: the format must match the remote one,
+   not be "the default".
+
+## Links
+
+- Real case 2026-12-30: repo HolyOtterX/UnrealGraphicsTweaks was created with SHA-256;
+  two pushes from a local SHA-1 repo failed, the third — from a SHA-256 repo — succeeded.
+- Commit `fcb29e7` in `origin/main`.

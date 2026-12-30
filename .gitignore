@@ -1,0 +1,19 @@
+# ===== Visual Studio / Rider / VS Code =====
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.user
+*.VC.db
+*.opendb
+
+# ===== Unreal Engine =====
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+
+# ===== Прочее =====
+*.tmp
+*.bak

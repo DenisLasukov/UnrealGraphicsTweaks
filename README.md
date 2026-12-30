@@ -15,6 +15,17 @@ selection into engine *shader files* → recompile + restart → new look.
 
 </div>
 
+> [!CAUTION]
+> **Experimental software — nothing is guaranteed to work.**
+> This project patches your Unreal Engine installation in place (engine shader
+> files) and can break shader compilation, the editor, or any project that
+> uses the patched engine. Large parts are untested — see
+> [Known issues & limitations](#known-issues--limitations) for the full,
+> honest register. Use at your own risk: keep backups of everything you care
+> about. The engine patch also contains modified excerpts of Epic Games'
+> proprietary shader code, which is a legal gray area for public
+> redistribution — see [NOTICES.md](NOTICES.md).
+
 ---
 
 ## Table of contents

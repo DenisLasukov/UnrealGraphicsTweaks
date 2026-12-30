@@ -119,18 +119,20 @@ index 59b8a9c..5625d10 100644
  }
  
 diff --git a/Engine/Shaders/Private/PostProcessTonemap.usf b/Engine/Shaders/Private/PostProcessTonemap.usf
-index 1062934..7a6deba 100644
+index 1062934..3bb0b2e 100644
 --- a/Engine/Shaders/Private/PostProcessTonemap.usf
 +++ b/Engine/Shaders/Private/PostProcessTonemap.usf
-@@ -210,6 +210,165 @@ half3 ColorLookupTable( half3 LinearColor )
+@@ -210,6 +210,167 @@ half3 ColorLookupTable( half3 LinearColor )
  	return OutDeviceColor * LUTMax;
  }
  
 +// ============================================================================
 +// ==== UnrealGraphicsTweaks: AgX view transform (shader-only, gist-based) ====
-+// Based on T. Mansanc's AgX (https://github.com/sobotka/AgX) and the MIT-licensed
-+// community HLSL reference (Missing Deadlines / nxrighthere gist), adapted for
++// Based on Troy Sobotka's AgX (https://github.com/sobotka/AgX) and the MIT-licensed
++// community HLSL reference for UE5 (Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch),
++// https://gist.github.com/nxrighthere/eb208dae8b66dbe452af223f276e46cc), adapted for
 +// UnrealGraphicsTweaks (AGX_PRESET presets + User preset + plugin auto-config).
++// Full license text: see NOTICES.md at the root of the UnrealGraphicsTweaks repository.
 +//
 +// TRADE-OFFS (shader-only path on an installed engine):
 +//  - AgX expects Working Color Space = sRGB / Rec709 (the plugin warns otherwise).
@@ -288,7 +290,7 @@ index 1062934..7a6deba 100644
  // can be optimized
  float2 ScreenPosToUV(float2 ScreenPos, float2 ExtentInverse)
  {
-@@ -542,7 +701,7 @@ float4 TonemapCommonPS(
+@@ -542,7 +703,7 @@ float4 TonemapCommonPS(
  		}
  		#endif
  		
@@ -297,7 +299,7 @@ index 1062934..7a6deba 100644
  
  		half LuminanceForPostProcessAA = dot(OutDeviceColor, half3(0.299f, 0.587f, 0.114f));
  		OutLuminance = LuminanceForPostProcessAA;
-@@ -714,7 +873,7 @@ void MobileCustomResolve_MainPS(
+@@ -714,7 +875,7 @@ void MobileCustomResolve_MainPS(
  
  	half3 LinearColor = SceneColor.rgb * OneOverPreExposure;
  	LinearColor *= ColorScale0.rgb; // SceneColorTint
